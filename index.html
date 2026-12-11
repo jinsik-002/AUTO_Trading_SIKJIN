@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ko">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Coin Strategy Backtest</title>
+	<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+	<main class="shell">
+		<header class="topbar">
+			<div><span class="eyebrow">Backtest Lab</span><h1>Strategy Simulator</h1></div>
+			<div id="status" class="status"><span></span> Binance API 대기</div>
+		</header>
+
+		<section class="controls">
+			<label>종목(심볼)<input id="symbol" value="SOXLBUSDT" placeholder="예: BTCUSDT 또는 BTC/USDT" spellcheck="false" /></label>
+			<div class="strategy-field">
+				<div class="strategy-field-head"><label for="strategy">거래 전략</label><button id="restoreStrategies" type="button" class="link-button" hidden>삭제한 전략 복원</button></div>
+				<div class="strategy-row">
+				<select id="strategy">
+					<option value="turtle">터틀전략1</option>
+					<option value="turtle2">터틀전략2 (터틀1 개선 · 승률 50%↑ 목표)</option>
+					<option value="ma">이동평균 골든크로스</option>
+					<option value="turtleSupplement2">터틀전략 - 보완2</option>
+					<option value="aiTrend">AI 추세추정전략</option>
+					<option value="aiHighWin">AI 높은승률전략</option>
+					<option value="turtle3">터틀전략3 (SOXLB 1시간봉 전용 최적화)</option>
+					<option value="ai1">AI전략1 (SOXLB 1시간봉 · 슈퍼트렌드+MACD)</option>
+					<option value="turtleSupplement1">터틀전략 - 보완1</option>
+				</select>
+				<button id="deleteStrategy" type="button" class="icon-button" title="선택한 전략 삭제" aria-label="선택한 전략 삭제">삭제</button>
+				</div>
+			</div>
+			<label>시작일<input id="startDate" type="date" /></label>
+			<label>종료일<input id="endDate" type="date" /></label>
+			<label>봉 간격
+				<select id="interval"><option value="1h">1시간봉</option><option value="4h">4시간봉</option><option value="1d">일봉</option></select>
+			</label>
+			<label>수수료 (1회 기준 %)<input id="commission" type="number" value="0.05" min="0" max="100" step="0.01" /></label>
+			<label>복리
+				<select id="compounding"><option value="on" selected>ON · 수익 재투자</option><option value="off">OFF · 수익 보존</option></select>
+			</label>
+			<label>LONG
+				<select id="longMode"><option value="on" selected>ON · 롱 진입</option><option value="off">OFF · 롱 차단</option></select>
+			</label>
+			<label>SHORT
+				<select id="shortMode"><option value="on" selected>ON · 숏 진입</option><option value="off">OFF · 숏 차단</option></select>
+			</label>
+			<label>레버리지 (1~20배)<input id="leverage" type="number" value="1" min="1" max="20" step="1" title="교차 마진 기준 · 유지증거금 0.5% 도달 시 강제청산" /></label>
+			<label>펀딩비 (8시간마다)
+				<select id="funding"><option value="actual" selected>실제 · 바이낸스 선물 기록</option><option value="fixed">고정 · 0.01% / 8시간</option><option value="off">미반영</option></select>
+			</label>
+			<button id="runButton">백테스트 실행</button>
+		</section>
+
+		<section class="summary">
+			<article><span>누적 수익률</span><strong id="totalReturn">-</strong></article>
+			<article><span>최대 낙폭 (MDD)</span><strong id="mdd">-</strong></article>
+			<article><span>$1,000 기준 수익금</span><strong id="profit1000">-</strong></article>
+			<article><span>승률</span><strong id="winRate">-</strong></article>
+			<article><span>총 거래</span><strong id="tradeCount">-</strong></article>
+		</section>
+		<p id="strategyNote" class="strategy-note" hidden></p>
+
+		<section class="period-reports">
+			<article class="panel period-report">
+				<div class="panel-head"><div><span class="kicker">Daily P&amp;L</span><h2>일별 수익</h2></div><span>평가자산 · 미실현 손익 포함</span></div>
+				<div class="period-table-wrap"><table><thead><tr><th>날짜 (UTC)</th><th>수익금</th><th>일 수익률</th></tr></thead><tbody id="dailyReturnsBody"><tr><td colspan="3" class="empty">백테스트를 실행하면 표시됩니다.</td></tr></tbody></table></div>
+			</article>
+			<article class="panel period-report">
+				<div class="panel-head"><div><span class="kicker">Monthly P&amp;L</span><h2>월별 수익</h2></div><span>평가자산 · 미실현 손익 포함</span></div>
+				<div class="period-table-wrap"><table><thead><tr><th>월 (UTC)</th><th>수익금</th><th>월 수익률</th></tr></thead><tbody id="monthlyReturnsBody"><tr><td colspan="3" class="empty">백테스트를 실행하면 표시됩니다.</td></tr></tbody></table></div>
+			</article>
+		</section>
+
+		<section class="charts">
+			<article class="panel chart-panel"><div class="panel-head"><div><span class="kicker">Performance</span><h2>누적 수익률</h2></div><span id="periodLabel"></span></div><canvas id="equityChart"></canvas></article>
+			<article class="panel chart-panel"><div class="panel-head"><div><span class="kicker">Risk</span><h2>낙폭</h2></div></div><canvas id="drawdownChart"></canvas></article>
+		</section>
+
+		<section class="panel execution-panel">
+			<div class="panel-head"><div><span class="kicker">Execution</span><h2>거래 내역</h2></div></div>
+			<div class="table-wrap"><table>
+				<thead><tr><th>진입시각</th><th>청산시각</th><th>포지션</th><th>진입가</th><th>청산가</th><th>수량</th><th>청산 사유</th><th>PnL</th></tr></thead>
+				<tbody id="tradesBody"><tr><td colspan="8" class="empty">백테스트를 실행하면 거래 내역이 표시됩니다.</td></tr></tbody>
+			</table></div>
+			<div class="trade-chart-head">
+				<div><span class="kicker">Price &amp; Execution</span><h2>캔들 및 매매 내역</h2></div>
+				<div class="trade-chart-tools">
+					<label>표시 범위<select id="tradeChartRange"><option value="300">최근 300봉</option><option value="600" selected>최근 600봉</option><option value="1200">최근 1,200봉</option><option value="all">전체 기간</option><option value="custom">직접 조절</option></select></label>
+					<div class="trade-zoom" aria-label="차트 확대·축소"><button id="tradeZoomOut" type="button" title="축소" aria-label="차트 축소">−</button><input id="tradeZoomSlider" type="range" min="20" max="3000" step="1" value="600" aria-label="표시 봉 수" /><output id="tradeZoomValue" for="tradeZoomSlider">600봉</output><button id="tradeZoomIn" type="button" title="확대" aria-label="차트 확대">+</button></div>
+				</div>
+			</div>
+			<div class="trade-chart-wrap"><canvas id="tradeChart" aria-label="가격 캔들과 진입·청산 마커"></canvas><div id="tradeChartTooltip" class="trade-chart-tooltip" role="tooltip" hidden></div></div>
+			<div class="trade-navigator-wrap">
+				<div class="trade-navigator-head"><span>표시 구간</span><strong id="tradeRangeLabel">-</strong></div>
+				<canvas id="tradeNavigator" aria-label="전체 기간 범위 선택 바: 창을 끌어 이동하고 양 끝을 끌어 범위를 조정"></canvas>
+			</div>
+			<div class="trade-chart-legend">
+				<span><i class="marker long-entry"></i>LONG BUY · 진입</span><span><i class="marker long-exit"></i>LONG SELL · 청산</span><span><i class="marker short-entry"></i>SHORT BUY · 진입</span><span><i class="marker short-exit"></i>SHORT SELL · 청산</span><span class="chart-hint">드래그 이동 · 휠/날짜축 드래그 확대·축소 · 날짜축 더블클릭 600봉 · 캔들 클릭 거래 선택 · Esc 선택 해제</span>
+			</div>
+		</section>
+	</main>
+	<script src="app.js"></script>
+</body>
+</html>
