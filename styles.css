@@ -16,8 +16,6 @@ body { margin:0; background:var(--bg); color:var(--text); font-family:Segoe UI,A
 .strategy-row select { flex:1; min-width:0; }
 .icon-button { flex:none; padding:0 10px; background:#2a3138; border:1px solid #3a444e; color:#e8a0a4; font-weight:600; font-size:12px; }
 .icon-button:hover { background:#3a2326; border-color:var(--red); color:#fff; }
-.link-button { height:auto; padding:0; background:none; color:#70a5d8; font-size:11px; font-weight:600; align-self:auto; }
-.link-button:hover { background:none; color:#9cc6ee; text-decoration:underline; }
 input,select { width:100%; height:36px; border:1px solid #303841; background:#171c21; color:var(--text); border-radius:5px; padding:0 9px; outline:none; }
 input:focus,select:focus { border-color:#668cac; }
 button { align-self:end; height:36px; border:0; border-radius:5px; background:#2f80ed; color:white; font-weight:700; cursor:pointer; padding:0 16px; }
@@ -28,6 +26,29 @@ button:disabled { opacity:.55; cursor:wait; }
 .summary span { color:var(--muted); display:block; font-size:11px; margin-bottom:6px; }
 .summary strong { font-size:19px; }
 .positive { color:var(--green)!important; }.negative { color:var(--red)!important; }
+.guide-link { align-self:auto; width:auto; height:auto; padding:0; border:0; background:none; color:var(--cyan); font-size:11px; font-weight:600; cursor:pointer; }
+.guide-link:hover { background:none; color:#fff; text-decoration:underline; }
+.strategy-dialog { width:min(880px,calc(100vw - 32px)); max-height:calc(100vh - 48px); padding:0; border:1px solid #33404b; border-radius:10px; background:var(--panel); color:var(--text); box-shadow:0 24px 70px rgba(0,0,0,.6); }
+.strategy-dialog::backdrop { background:rgba(4,6,8,.72); }
+.dialog-head { position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding:16px 20px 12px; background:var(--panel); border-bottom:1px solid var(--line); }
+.dialog-head h2 { margin:4px 0 4px; font-size:18px; }
+.guide-tagline { margin:0; color:var(--muted); font-size:12px; line-height:1.5; }
+.dialog-close { flex:none; height:32px; padding:0 12px; background:#1c2329; border:1px solid #3a444e; color:var(--text); border-radius:5px; cursor:pointer; font-size:12px; }
+.dialog-close:hover { background:#24303a; border-color:var(--cyan); }
+.dialog-body { padding:16px 20px 20px; font-size:13px; line-height:1.65; color:#c3ccd4; }
+.dialog-body h3 { margin:18px 0 8px; font-size:14px; color:var(--cyan); }
+.dialog-body h3.warn { color:#f0a44b; }
+.dialog-body p { margin:0 0 10px; }
+.dialog-body ul { margin:0 0 6px; padding-left:20px; }
+.dialog-body li+li { margin-top:4px; }
+.dialog-body b { color:var(--text); }
+.guide-lead { padding:11px 13px; border-left:3px solid var(--cyan); background:#101a22; border-radius:0 6px 6px 0; color:#dbe4ea; }
+.guide-tags { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+.guide-tags span { border:1px solid #2d3b47; background:#111c25; color:#9ec9ee; border-radius:999px; padding:3px 9px; font-size:11px; }
+.guide-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin-bottom:12px; }
+.guide-stats div { border:1px solid var(--line); border-radius:7px; padding:8px 10px; background:#0f1317; }
+.guide-stats span { display:block; color:var(--muted); font-size:10px; margin-bottom:3px; }
+.guide-stats strong { font-size:15px; }
 .strategy-note { margin:0 0 12px; padding:10px 12px; border-left:3px solid var(--cyan); background:#101a22; color:#b6c4cf; font-size:12px; line-height:1.55; }
 .period-reports { display:grid; grid-template-columns:1.2fr 1fr; gap:12px; margin-bottom:12px; }
 .period-report { min-width:0; }
@@ -65,6 +86,7 @@ button:disabled { opacity:.55; cursor:wait; }
 #tradeNavigator { display:block; width:100%; height:66px; cursor:pointer; touch-action:none; }
 #tradeNavigator.is-dragging { cursor:grabbing!important; }
 .chart-hint { margin-left:auto; color:#5f6973; }
+.chart-symbol { color:#48a9ff; font-size:.75em; font-weight:600; }
 .trade-row.is-selected { background:#15212d; box-shadow:inset 3px 0 0 var(--cyan); }
 .trade-row.is-selected td { color:#fff; }
 .trade-chart-legend { display:flex; flex-wrap:wrap; gap:16px; padding:0 15px 14px; color:var(--muted); font-size:11px; }

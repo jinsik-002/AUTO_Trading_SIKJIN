@@ -16,7 +16,7 @@
 		<section class="controls">
 			<label>종목(심볼)<input id="symbol" value="SOXLBUSDT" placeholder="예: BTCUSDT 또는 BTC/USDT" spellcheck="false" /></label>
 			<div class="strategy-field">
-				<div class="strategy-field-head"><label for="strategy">거래 전략</label><button id="restoreStrategies" type="button" class="link-button" hidden>삭제한 전략 복원</button></div>
+				<div class="strategy-field-head"><label for="strategy">거래 전략</label><button id="strategyInfo" type="button" class="guide-link" title="선택한 전략의 규칙·설계 이유·검증 결과·주의점 보기" aria-haspopup="dialog">ⓘ 전략 소개</button></div>
 				<div class="strategy-row">
 				<select id="strategy">
 					<option value="turtle">터틀전략1</option>
@@ -27,9 +27,10 @@
 					<option value="aiHighWin">AI 높은승률전략</option>
 					<option value="turtle3">터틀전략3 (SOXLB 1시간봉 전용 최적화)</option>
 					<option value="ai1">AI전략1 (SOXLB 1시간봉 · 슈퍼트렌드+MACD)</option>
+					<option value="altTrend">알트코인 급등락 추세추종 전략 (거래량 1~50위 · 최대 5종목)</option>
 					<option value="turtleSupplement1">터틀전략 - 보완1</option>
 				</select>
-				<button id="deleteStrategy" type="button" class="icon-button" title="선택한 전략 삭제" aria-label="선택한 전략 삭제">삭제</button>
+				<button id="deleteStrategy" type="button" class="icon-button" title="선택한 전략 영구 삭제 (되돌릴 수 없음)" aria-label="선택한 전략 영구 삭제">삭제</button>
 				</div>
 			</div>
 			<label>시작일<input id="startDate" type="date" /></label>
@@ -86,7 +87,7 @@
 				<tbody id="tradesBody"><tr><td colspan="8" class="empty">백테스트를 실행하면 거래 내역이 표시됩니다.</td></tr></tbody>
 			</table></div>
 			<div class="trade-chart-head">
-				<div><span class="kicker">Price &amp; Execution</span><h2>캔들 및 매매 내역</h2></div>
+				<div><span class="kicker">Price &amp; Execution</span><h2>캔들 및 매매 내역 <span id="tradeChartSymbol" class="chart-symbol"></span></h2></div>
 				<div class="trade-chart-tools">
 					<label>표시 범위<select id="tradeChartRange"><option value="300">최근 300봉</option><option value="600" selected>최근 600봉</option><option value="1200">최근 1,200봉</option><option value="all">전체 기간</option><option value="custom">직접 조절</option></select></label>
 					<div class="trade-zoom" aria-label="차트 확대·축소"><button id="tradeZoomOut" type="button" title="축소" aria-label="차트 축소">−</button><input id="tradeZoomSlider" type="range" min="20" max="3000" step="1" value="600" aria-label="표시 봉 수" /><output id="tradeZoomValue" for="tradeZoomSlider">600봉</output><button id="tradeZoomIn" type="button" title="확대" aria-label="차트 확대">+</button></div>
@@ -102,6 +103,13 @@
 			</div>
 		</section>
 	</main>
+	<dialog id="strategyDialog" class="strategy-dialog" aria-labelledby="strategyDialogTitle">
+		<div class="dialog-head">
+			<div><span class="kicker">Strategy Guide</span><h2 id="strategyDialogTitle">전략 소개</h2><p id="strategyDialogTagline" class="guide-tagline"></p></div>
+			<button id="strategyDialogClose" type="button" class="dialog-close" aria-label="전략 소개 닫기">닫기 ✕</button>
+		</div>
+		<div id="strategyDialogBody" class="dialog-body"></div>
+	</dialog>
 	<script src="app.js"></script>
 </body>
 </html>
