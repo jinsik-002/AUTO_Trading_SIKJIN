@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const INITIAL_EQUITY = 10000;
+let INITIAL_EQUITY = 1000; // 투자 금액 입력값 (백테스트 실행 시 갱신)
 const today = new Date();
 const threeMonthsAgo = new Date(today);
 threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
@@ -599,31 +599,31 @@ function runTrend(rows, commissionRate, compound, directions, params, endIndex =
  * 매시간 직전 24시간 거래대금 순위 1~50위 알트만 감시한다 (BTC·ETH·BNB·SOL·XRP·TRX·스테이블·지수 제외).
  * 숏: 최근 L봉 안에 X% 이상 급등한 종목이 직전 n봉 최저가를 종가로 깨면 → 급등 후 새로 시작된 하락 추세를 추종.
  * 롱: 최근 L2봉 안에 Y% 이상 급락한 종목이 직전 m봉 최고가를 종가로 넘으면 → 급락 후 반등 추세를 추종.
- * 신호 다음 봉 시가 진입 · 손절 stop×ATR(14) · 거래당 손실을 risk 달러로 맞추는 위험 기반 수량(종목당 최대 $200)
+ * 신호 다음 봉 시가 진입 · 손절 stop×ATR(14) · 거래당 손실을 투자 금액의 2%(risk ÷ $1,000)로 맞추는 위험 기반 수량(종목당 최대 투자 금액의 1/5)
  * · 최대 hold봉 보유 후 청산 · 동시 보유 최대 5종목 · 신호가 많으면 급등/급락 폭이 큰 종목 우선.
  */
 const ALT_EXCLUDED_BASES = new Set(['BTC','ETH','BNB','SOL','XRP','TRX','USDC','FDUSD','BUSD','TUSD','USDP','DAI','USDE','USD1','RLUSD','XAU','XAG','PAXG','XAUT','EUR','GBP','BFUSD','XPT','XPD']);
-const ALT_CAPITAL = 1000, ALT_NOTIONAL = 200, ALT_SLOTS = 5, ALT_TOP = 50, ALT_WARMUP_DAYS = 30, ALT_DAILY_RANK = 80, ALT_PRE_DAYS = 8, ALT_POST_DAYS = 4;
+const ALT_CAPITAL = 1000, ALT_SLOTS = 5, ALT_TOP = 50, ALT_WARMUP_DAYS = 30, ALT_DAILY_RANK = 80, ALT_PRE_DAYS = 8, ALT_POST_DAYS = 4;
 const ALT_PARAMS = { L: 24, X: 25, n: 3, Y: 25, L2: 48, m: 12, stop: 3, risk: 20, hold: 72, holdL: 24, tgt: .75, cool: 24, minAge: 168 };
 const altCache = new Map();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const altWeightLog = [], altFundingLog = [];
-// 바이낸스 한도 아래로 요청 속도 제한: 일반 요청 가중치 2,400/분 → 1,800/분, 펀딩비 조회 500회/5분 → 80회/분
-async function altThrottle(log, weight, perMinute) {
+// 바이낸스 한도 아래로 요청 속도 제한: 일반 요청 가중치 2,400/1분 → 2,000/1분, 펀딩비 조회 500회/5분 → 450회/5분
+async function altThrottle(log, weight, limit, windowMs) {
 	for (;;) {
 		const now = Date.now();
-		while (log.length && now - log[0][0] > 60000) log.shift();
+		while (log.length && now - log[0][0] > windowMs) log.shift();
 		const used = log.reduce((sum, [, w]) => sum + w, 0);
-		if (used + weight <= perMinute || !log.length) { log.push([now, weight]); return; }
-		await sleep(Math.max(200, 60000 - (now - log[0][0]) + 50));
+		if (used + weight <= limit || !log.length) { log.push([now, weight]); return; }
+		await sleep(Math.max(200, windowMs - (now - log[0][0]) + 50));
 	}
 }
 async function fapiJson(path, params, weight = 1) {
 	const url = new URL(`https://fapi.binance.com${path}`);
 	url.search = new URLSearchParams(params);
 	for (let attempt = 0; ; attempt++) {
-		if (path === '/fapi/v1/fundingRate') await altThrottle(altFundingLog, 1, 80);
-		else await altThrottle(altWeightLog, weight, 1800);
+		if (path === '/fapi/v1/fundingRate') await altThrottle(altFundingLog, 1, 450, 300000);
+		else await altThrottle(altWeightLog, weight, 2000, 60000);
 		let response;
 		try { response = await fetch(url); }
 		catch { if (attempt >= 4) throw new Error('바이낸스 선물 API에 연결하지 못했습니다. 인터넷 연결을 확인하세요.'); await sleep(1500 * (attempt + 1)); continue; }
@@ -658,13 +658,13 @@ async function fetchFuturesKlines(symbol, interval, startMs, endMs) { // [startM
 	altCache.set(key, rows);
 	return rows;
 }
-async function fetchFundingCached(symbol, startMs, endMs) {
+async function fetchFundingRange(symbol, startMs, endMs) { // [startMs, endMs] 구간의 펀딩비 이벤트
 	const key = `funding|${symbol}|${startMs}|${endMs}`;
 	if (altCache.has(key)) return altCache.get(key);
 	const events = [];
 	let cursor = startMs;
-	while (cursor < endMs) {
-		const data = await fapiJson('/fapi/v1/fundingRate', { symbol, startTime: String(cursor), endTime: String(endMs), limit: '1000' }, 10);
+	while (cursor <= endMs) {
+		const data = await fapiJson('/fapi/v1/fundingRate', { symbol, startTime: String(cursor), endTime: String(endMs), limit: '1000' }, 1);
 		if (!Array.isArray(data) || !data.length) break;
 		for (const item of data) events.push({ time: Math.round(Number(item.fundingTime) / 60000) * 60000, rate: Number(item.fundingRate) });
 		if (data.length < 1000) break;
@@ -704,7 +704,7 @@ async function loadAltUniverse(startMs, endMs, progress) {
 	const hourly = await mapLimit(symbols, 6, async (symbol, index) => {
 		const rows = [];
 		for (const [a, b] of runs[index]) rows.push(...await fetchFuturesKlines(symbol, '1h', a, b));
-		progress(`알트 ${symbols.length}종목 1시간봉 수집 ${++done}/${symbols.length} (첫 실행 약 5분, 이후 재실행은 캐시 사용)`);
+		progress(`알트 ${symbols.length}종목 1시간봉 수집 ${++done}/${symbols.length} (1시간봉 약 5분 + 펀딩비 약 5분, 이후 재실행은 캐시 사용)`);
 		return rows;
 	});
 	return { symbols, hourly, warmStart, eligibleCount: eligible.length };
@@ -772,33 +772,48 @@ function altIndicators(P, p) {
 	}
 	return { per, rank, longSig, shortSig };
 }
-function altSimulate(P, ind, p, t0, t1, fee, directions) {
-	const { data, symbols, times } = P, { per, longSig, shortSig } = ind;
-	let cash = ALT_CAPITAL, pending = [], pos = [];
+// 레버리지 L배: 종목당 증거금 최대 = 투자 금액 / ALT_SLOTS(격리 마진), 포지션 금액 = 증거금 × L, 거래당 위험도 L배.
+// 새 진입은 사용 가능 잔고(지갑 잔고 - 사용 중 증거금) 안에서만. 청산가(유지증거금 0.5%)가 손절보다 가까우면 먼저 강제청산(손실 ≈ 증거금).
+// 평가 자산이 0 이하가 되면 전 포지션 정리 후 거래 중단. 1배면 강제청산·잔고 부족이 생기지 않아 기존과 같다.
+const ALT_MAINTENANCE = .005;
+function altSimulate(P, ind, p, t0, t1, fee, directions, leverage = 1, capital = ALT_CAPITAL) {
+	const { data, symbols, times } = P, { per, longSig, shortSig } = ind, lev = leverage;
+	const maxMargin = capital / ALT_SLOTS, risk = p.risk * capital / ALT_CAPITAL; // 종목당 최대 = 투자 금액의 1/5, 거래당 위험 = 투자 금액의 2%
+	let cash = capital, pending = [], pos = [], fundingTotal = 0, halted = false, liquidations = 0;
 	const lastExit = new Map(), trades = [], equityCurve = [];
 	const closeTrade = (Q, t, price, reason) => {
 		const g = Q.d * (price - Q.e) * Q.q - Q.q * price * fee;
 		cash += g; Q.pnl += g; lastExit.set(Q.s, t);
 		trades.push({ symbol: symbols[Q.s], s: Q.s, entryTime: times[Q.t], exitTime: times[t], entryBar: Q.t, exitBar: t, side: Q.d > 0 ? '롱' : '숏', d: Q.d,
-			entry: Q.e, exit: price, qty: Q.q, notional: Q.ntl, reason: `[${symbols[Q.s].replace(/USDT$/, '')}] ${reason}`, pnl: Q.pnl, funding: 0 });
+			entry: Q.e, exit: price, qty: Q.q, notional: Q.ntl, reason: `[${symbols[Q.s].replace(/USDT$/, '')}] ${reason}`, pnl: Q.pnl, funding: Q.fund });
 	};
 	for (let t = t0; t < t1; t++) {
 		for (const [s, d, nAtr, base] of pending) {
 			const px = data[s].o[t];
 			if (Number.isNaN(px)) continue;
 			const dist = p.stop * nAtr;
-			let ntl = ALT_NOTIONAL;
-			if (p.risk > 0 && dist > 0) ntl = Math.min(ALT_NOTIONAL, p.risk / (dist / px));
+			let ntl = maxMargin * lev;
+			if (risk > 0 && dist > 0) ntl = Math.min(maxMargin * lev, risk * lev / (dist / px));
+			const avail = cash - pos.reduce((sum, Q) => sum + Q.ntl / lev, 0);
+			ntl = Math.min(ntl, Math.max(0, avail) * lev);
+			if (ntl <= 0) continue;
 			const q = ntl / px;
 			cash -= ntl * fee;
 			const tgt = p.tgt > 0 && !Number.isNaN(base) && d * (base - px) > 0 ? px + p.tgt * (base - px) : null; // 급등(급락) 직전 가격 쪽으로 tgt 비율 되돌림
-			pos.push({ s, d, e: px, q, ntl, stop: px - d * dist, tgt, t, pnl: -ntl * fee });
+			const liq = lev > 1 ? (d > 0 ? px * (1 - 1 / lev) / (1 - ALT_MAINTENANCE) : px * (1 + 1 / lev) / (1 + ALT_MAINTENANCE)) : null;
+			pos.push({ s, d, e: px, q, ntl, stop: px - d * dist, tgt, liq, t, pnl: -ntl * fee, fund: 0 });
 		}
 		pending = [];
 		const keep = [];
 		for (const Q of pos) {
-			const { o, h, l, c } = data[Q.s];
+			const { o, h, l, c, f } = data[Q.s];
 			if (Number.isNaN(c[t])) { keep.push(Q); continue; }
+			if (f && f[t] !== 0 && Q.t < t) { const pay = Q.q * o[t] * f[t] * Q.d; cash -= pay; Q.pnl -= pay; Q.fund += pay; fundingTotal += pay; }
+			const lq = Q.liq;
+			if (lq != null && ((Q.d > 0 && l[t] <= lq && lq >= Q.stop) || (Q.d < 0 && h[t] >= lq && lq <= Q.stop)
+				|| (Q.d > 0 && l[t] <= Q.stop && Math.min(o[t], Q.stop) <= lq) || (Q.d < 0 && h[t] >= Q.stop && Math.max(o[t], Q.stop) >= lq))) {
+				liquidations++; closeTrade(Q, t, lq, `강제 청산 (격리 ${lev}배)`); continue;
+			}
 			if (Q.d > 0 && l[t] <= Q.stop) { closeTrade(Q, t, Math.min(o[t], Q.stop), 'ATR 손절'); continue; }
 			if (Q.d < 0 && h[t] >= Q.stop) { closeTrade(Q, t, Math.max(o[t], Q.stop), 'ATR 손절'); continue; }
 			if (Q.tgt != null && Q.d < 0 && l[t] <= Q.tgt) { closeTrade(Q, t, Math.min(o[t], Q.tgt), '급등분 되돌림 목표 청산'); continue; }
@@ -810,9 +825,13 @@ function altSimulate(P, ind, p, t0, t1, fee, directions) {
 		pos = keep;
 		let unreal = 0;
 		for (const Q of pos) { const px = data[Q.s].c[t]; if (!Number.isNaN(px)) Q.last = px; unreal += Q.d * ((Q.last ?? Q.e) - Q.e) * Q.q; }
+		if (lev > 1 && cash + unreal <= 0 && !halted) { // 계좌 자산 소진: 전부 정리하고 거래 중단
+			for (const Q of pos) closeTrade(Q, t, Q.last ?? Q.e, '계좌 자산 소진 청산');
+			pos = []; unreal = 0; cash = 0; halted = true;
+		}
 		equityCurve.push({ time: times[t], equity: cash + unreal, bar: t });
 		let free = ALT_SLOTS - pos.length;
-		if (free > 0 && t + 1 < t1) {
+		if (free > 0 && t + 1 < t1 && !halted) {
 			const held = new Set(pos.map(Q => Q.s)), cands = [];
 			for (let s = 0; s < data.length; s++) {
 				if (directions.long && longSig[s][t] > 0) cands.push([longSig[s][t], s, 1]);
@@ -829,35 +848,19 @@ function altSimulate(P, ind, p, t0, t1, fee, directions) {
 	}
 	const openAtEnd = pos.length;
 	for (const Q of pos) { const c = data[Q.s].c; let t = t1 - 1; while (t > Q.t && Number.isNaN(c[t])) t--; closeTrade(Q, t1 - 1, Q.last ?? c[t] ?? Q.e, '기간 종료'); }
-	return { initial: ALT_CAPITAL, finalEquity: cash, equityCurve, trades, fundingTotal: 0, openAtEnd };
+	return { initial: capital, finalEquity: cash, equityCurve, trades, fundingTotal, openAtEnd, liquidations, halted };
 }
-// 펀딩비는 진입·청산 판단에 영향을 주지 않으므로 거래가 난 종목만 받아 사후에 반영한다
-function altApplyFunding(P, result, eventsBySymbol) {
-	const adjust = new Float64Array(P.T);
-	let total = 0;
-	for (const trade of result.trades) {
-		const events = eventsBySymbol.get(trade.symbol) || [], { o } = P.data[trade.s];
-		let paid = 0;
-		for (const event of events) {
-			const bar = Math.ceil((event.time - P.gridStart) / HOUR);
-			if (bar <= trade.entryBar || bar > trade.exitBar) continue;
-			const price = o[bar];
-			if (Number.isNaN(price)) continue;
-			const payment = trade.qty * price * event.rate * trade.d;
-			paid += payment; adjust[bar] += payment;
-		}
-		trade.funding = paid; trade.pnl -= paid; total += paid;
-	}
-	let cumulative = 0;
-	const prefix = new Float64Array(P.T);
-	for (let t = 0; t < P.T; t++) { cumulative += adjust[t]; prefix[t] = cumulative; }
-	for (const point of result.equityCurve) point.equity -= prefix[point.bar];
-	result.finalEquity -= total; result.fundingTotal = total;
-	return result;
+// 펀딩비 이벤트를 봉 시작 시점에 정산되도록 종목별 배열에 넣는다 (이벤트 시각 이후 첫 봉 시가에 정산)
+function altSetFunding(P, eventsBySymbol) {
+	P.data.forEach((d, s) => {
+		const f = new Float64Array(P.T), events = eventsBySymbol.get(P.symbols[s]);
+		if (events) for (const event of events) { const bar = Math.ceil((event.time - P.gridStart) / HOUR); if (bar >= 0 && bar < P.T) f[bar] += event.rate; }
+		d.f = f;
+	});
 }
 
-async function runAltBacktest({ start, end, commission, directions, leverage, fundingMode }) {
-	const p = ALT_PARAMS, progress = text => setStatus(text, true);
+async function runAltBacktest({ start, end, commission, directions, leverage, fundingMode, capital = ALT_CAPITAL }) {
+	const p = ALT_PARAMS, maxMargin = capital / ALT_SLOTS, risk = p.risk * capital / ALT_CAPITAL, progress = text => setStatus(text, true);
 	const startMs = Math.floor(start.getTime() / HOUR) * HOUR;
 	const gridEnd = Math.min(Math.floor(end.getTime() / HOUR) * HOUR, Math.floor(Date.now() / HOUR) * HOUR - HOUR); // 마감된 봉까지만
 	if (gridEnd - startMs < 7 * DAY) throw new Error('알트코인 전략은 최소 7일 이상 기간이 필요합니다.');
@@ -866,21 +869,54 @@ async function runAltBacktest({ start, end, commission, directions, leverage, fu
 	progress(`${symbols.length}종목 신호 계산 중`); await sleep(30);
 	const P = altPrepare(symbols, hourly, warmStart, gridEnd), t0 = Math.round((startMs - warmStart) / HOUR);
 	const ind = altIndicators(P, p);
-	const result = altSimulate(P, ind, p, t0, P.T, commission, directions);
-	let fundingLabel = '펀딩비 미반영';
-	if (fundingMode !== 'off') {
-		const traded = [...new Set(result.trades.map(trade => trade.symbol))], events = new Map();
+	const lev = Math.max(1, Number(leverage) || 1);
+	let result, fundingLabel = '펀딩비 미반영';
+	if (fundingMode === 'off') result = altSimulate(P, ind, p, t0, P.T, commission, directions, lev, capital);
+	else if (fundingMode !== 'actual') {
 		const fixed = fixedFundingEvents(warmStart, gridEnd + HOUR);
-		let actualCount = 0, done = 0;
-		await mapLimit(traded, 2, async symbol => {
-			let list = null;
-			if (fundingMode === 'actual') { try { list = await fetchFundingCached(symbol, startMs, gridEnd + HOUR); } catch { list = null; } }
-			if (list && list.length) actualCount++; else list = fixed;
-			events.set(symbol, list);
-			if (fundingMode === 'actual') progress(`거래 종목 펀딩비 수집 ${++done}/${traded.length}`);
-		});
-		altApplyFunding(P, result, events);
-		fundingLabel = fundingMode === 'actual' ? `실제 펀딩비 (거래 종목 ${traded.length}개 중 ${actualCount}개 실제 기록${actualCount < traded.length ? ', 나머지 고정 0.01%' : ''})` : '고정 펀딩비 0.01% / 8시간';
+		altSetFunding(P, new Map(symbols.map(symbol => [symbol, fixed])));
+		result = altSimulate(P, ind, p, t0, P.T, commission, directions, lev, capital);
+		fundingLabel = '고정 펀딩비 0.01% / 8시간';
+	} else {
+		// 펀딩비가 잔고(증거금 여유·계좌 소진)에 영향을 주므로 시뮬레이션 안에서 정산한다.
+		// 실제로 보유한 구간의 펀딩비만 받아오고, 받아온 펀딩비로 다시 돌려 새로 생긴 보유 구간이 없을 때까지 반복한다.
+		const covered = new Map(), eventMap = new Map(), failed = new Set(), GAP = 30 * DAY;
+		const isCovered = (symbol, a, b) => (covered.get(symbol) || []).some(([x, y]) => x <= a && b <= y);
+		let fetched = 0;
+		for (let round = 0; round < 8; round++) {
+			result = altSimulate(P, ind, p, t0, P.T, commission, directions, lev, capital);
+			const need = new Map();
+			for (const trade of result.trades) {
+				const a = trade.entryTime - HOUR, b = trade.exitTime + HOUR;
+				if (isCovered(trade.symbol, a, b)) continue;
+				if (!need.has(trade.symbol)) need.set(trade.symbol, []);
+				need.get(trade.symbol).push([a, b]);
+			}
+			if (!need.size) break;
+			const jobs = [];
+			for (const [symbol, list] of need) {
+				list.sort((x, y) => x[0] - y[0]);
+				const merged = [];
+				for (const [a, b] of list) { const last = merged[merged.length - 1]; if (last && a - last[1] <= GAP) last[1] = Math.max(last[1], b); else merged.push([a, b]); }
+				for (const [a, b] of merged) jobs.push([symbol, a, b]);
+			}
+			let done = 0;
+			await mapLimit(jobs, 3, async ([symbol, a, b]) => {
+				let list = null;
+				try { list = await fetchFundingRange(symbol, a, b); } catch { list = null; }
+				if (!list) { failed.add(symbol); list = fixedFundingEvents(a, b).filter(event => event.time >= a && event.time <= b); } // 조회 실패 구간만 고정값 (빈 결과 = 그 구간에 정산 없음)
+				if (!eventMap.has(symbol)) eventMap.set(symbol, new Map());
+				for (const event of list) eventMap.get(symbol).set(event.time, event.rate);
+				if (!covered.has(symbol)) covered.set(symbol, []);
+				covered.get(symbol).push([a, b]);
+				fetched++;
+				progress(`보유 구간 펀딩비 수집 ${++done}/${jobs.length} (${round + 1}회차)`);
+			});
+			altSetFunding(P, new Map([...eventMap].map(([symbol, map]) => [symbol, [...map].map(([time, rate]) => ({ time, rate }))])));
+		}
+		const tradedSymbols = new Set(result.trades.map(trade => trade.symbol));
+		const missing = [...tradedSymbols].filter(symbol => failed.has(symbol)).length;
+		fundingLabel = `실제 펀딩비 (거래 종목 ${tradedSymbols.size}개의 보유 구간, 조회 ${fetched}회${missing ? `, ${missing}개 종목 일부 구간은 조회 실패로 고정 0.01%` : ''})`;
 	}
 	const stats = runStats(result), sideStats = d => { const list = result.trades.filter(trade => trade.d === d); return { n: list.length, pnl: list.reduce((sum, trade) => sum + trade.pnl, 0), win: list.length ? list.filter(trade => trade.pnl > 0).length / list.length * 100 : 0 }; };
 	const shortStats = sideStats(-1), longStats = sideStats(1), uniqueSymbols = new Set(result.trades.map(trade => trade.symbol)).size;
@@ -888,12 +924,13 @@ async function runAltBacktest({ start, end, commission, directions, leverage, fu
 	const money = value => `${value >= 0 ? '+' : '-'}$${Math.abs(value).toFixed(2)}`;
 	const rules = `숏: 최근 ${p.L}시간 안에 +${p.X}% 이상 급등한 알트가 직전 ${p.n}봉 최저가를 종가로 깨면 진입(급등 후 하락 전환 추종)` +
 		(p.Y > 0 ? ` · 롱: 최근 ${p.L2}시간 안에 -${p.Y}% 이상 급락한 알트가 직전 ${p.m}봉 최고가를 종가로 넘으면 진입(급락 후 반등 추종)` : '') +
-		` · 익절: 급등(급락) 직전 가격까지의 ${Math.round(p.tgt * 100)}% 되돌림 도달 시 · 손절 ${p.stop}×ATR(14) · 거래당 손실 한도 $${p.risk}에 맞춘 수량(종목당 최대 $${ALT_NOTIONAL}) · 숏 최대 ${p.hold}시간${p.Y > 0 ? `, 롱 최대 ${p.holdL}시간` : ''} 보유 · 같은 종목 재진입 ${p.cool}시간 대기 · 상장 ${p.minAge}시간 미만 제외`;
-	const validationText = `알트코인 급등락 추세추종 · 운용자금 $${ALT_CAPITAL.toLocaleString()} (최대 ${ALT_SLOTS}종목 × $${ALT_NOTIONAL}) · 매시간 24시간 거래대금 1~${ALT_TOP}위 알트 감시 (BTC·ETH·BNB·SOL·XRP·TRX 제외, 선물 ${eligibleCount}종목 중 후보 ${symbols.length}종목). ${rules}. ` +
+		` · 익절: 급등(급락) 직전 가격까지의 ${Math.round(p.tgt * 100)}% 되돌림 도달 시 · 손절 ${p.stop}×ATR(14) · 거래당 손실 한도 $${fmtUsd(risk)}(투자 금액의 ${p.risk / ALT_CAPITAL * 100}%)에 맞춘 수량(종목당 최대 $${fmtUsd(maxMargin)} = 투자 금액의 1/${ALT_SLOTS}) · 숏 최대 ${p.hold}시간${p.Y > 0 ? `, 롱 최대 ${p.holdL}시간` : ''} 보유 · 같은 종목 재진입 ${p.cool}시간 대기 · 상장 ${p.minAge}시간 미만 제외`;
+	const validationText = `알트코인 급등락 추세추종 · 운용자금 $${fmtUsd(capital)} (최대 ${ALT_SLOTS}종목 × $${fmtUsd(maxMargin)}) · 매시간 24시간 거래대금 1~${ALT_TOP}위 알트 감시 (BTC·ETH·BNB·SOL·XRP·TRX 제외, 선물 ${eligibleCount}종목 중 후보 ${symbols.length}종목). ${rules}. ` +
 		`결과: 숏 ${shortStats.n}건 ${money(shortStats.pnl)} (승률 ${shortStats.win.toFixed(1)}%)${p.Y > 0 ? ` · 롱 ${longStats.n}건 ${money(longStats.pnl)} (승률 ${longStats.win.toFixed(1)}%)` : ''} · 거래 종목 ${uniqueSymbols}개 · 평균 보유 ${avgHold.toFixed(1)}시간${result.openAtEnd ? ` · 기간 종료 시 보유 ${result.openAtEnd}건은 종가 청산` : ''}. ` +
-		`${fundingLabel} · 펀딩비 순${result.fundingTotal >= 0 ? '지불' : '수령'} ${money(-result.fundingTotal)}. 수익률·MDD는 $${ALT_CAPITAL.toLocaleString()} 기준이며 고정 금액 운용이라 복리 설정은 적용되지 않습니다. ` +
-		`연구 기준(바이낸스 선물 알트 506종목, 2025-12-12~2026-12-12 1년, 수수료 0.06%·실제 펀딩비): +150.1% / MDD -17.4% / 승률 64.7% / 1,402건, 앞 70% +107.8% · 뒤 30% +42.4%, 4개 분기 모두 수익. 펀딩비는 급등 코인 숏이 몰려 크게 음수가 되는 경우가 많아 숏 쪽 비용이 큽니다(1년 약 $660 지불, 결과에 반영됨). 급등 기준(X)·되돌림 비율을 바꾸면 성과가 크게 달라지는 민감한 파라미터입니다. ` +
-		`레버리지 ${leverage}배: 포지션 크기는 종목당 $${ALT_NOTIONAL} 한도로 고정이라 손익에는 영향이 없고 필요 증거금만 줄어듭니다. 현재 상장 중인 선물만 받을 수 있어 기간 중 상장폐지된 종목은 빠져 있습니다(생존 편향).`;
+		`${fundingLabel} · 펀딩비 순${result.fundingTotal >= 0 ? '지불' : '수령'} ${money(-result.fundingTotal)}. 수익률·MDD는 $${fmtUsd(capital)} 기준이며 고정 금액 운용이라 복리 설정은 적용되지 않습니다. ` +
+		`연구 기준(바이낸스 선물 알트 506종목, 2025-12-12~2026-12-12 1년, 수수료 0.06%·실제 펀딩비): +121.1% / MDD -20.0% / 승률 64.2% / 1,421건, 앞 70% +80.2% · 뒤 30% +40.9%, 4개 분기 모두 수익(레버리지 1배). 펀딩비는 급등 코인 숏이 몰려 크게 음수가 되는 경우가 많아 숏 쪽 비용이 큽니다($1,000 기준 1년 약 $610 지불, 결과에 반영됨). 급등 기준(X)·되돌림 비율을 바꾸면 성과가 크게 달라지는 민감한 파라미터입니다. ` +
+		(lev > 1 ? `레버리지 ${lev}배(격리): 종목당 증거금 최대 $${fmtUsd(maxMargin)} → 포지션 최대 $${fmtUsd(maxMargin * lev)}, 거래당 손실 한도도 $${fmtUsd(risk * lev)}로 ${lev}배. 진입가 대비 약 ${(100 / lev).toFixed(1)}% 역행 시 강제청산(유지증거금 0.5%)되며 이번 기간 강제청산 ${result.liquidations}건${result.halted ? ' · 계좌 자산이 0이 되어 거래 중단' : ''}. 연구 기준 1배 +121% / MDD -20%, 2배 +264% / -27%(강제청산 10건), 3배 +353% / -40%(59건), 5배 이상은 1분기 안에 계좌 소진 — 3배 이하만 권장합니다. ` : `레버리지 1배: 종목당 $${fmtUsd(maxMargin)} 이내 포지션(증거금 = 포지션 금액). 레버리지를 올리면 포지션 크기·거래당 위험이 같은 배수로 커지고 격리 강제청산이 적용됩니다. `) +
+		`현재 상장 중인 선물만 받을 수 있어 기간 중 상장폐지된 종목은 빠져 있습니다(생존 편향).`;
 	const rowsBySymbol = new Map();
 	for (const symbol of new Set(result.trades.map(trade => trade.symbol))) {
 		const s = symbols.indexOf(symbol), { o, h, l, c } = P.data[s], rows = [];
@@ -903,6 +940,7 @@ async function runAltBacktest({ start, end, commission, directions, leverage, fu
 	return { result, validationText, rowsBySymbol, stats, candidates: symbols.length };
 }
 
+const fmtUsd = value => Number(value.toFixed(2)).toLocaleString('en-US');
 function runStats(result) {
 	const values = result.equityCurve.map(point => point.equity), initial = result.initial ?? INITIAL_EQUITY;
 	let peak = values[0] || initial, mdd = 0;
@@ -973,7 +1011,7 @@ function runHighWin(rows, commissionRate, compound, directions, params, endIndex
 }
 
 function metrics(result) {
-	const stats = runStats(result), profit1000 = stats.total / 100 * 1000;
+	const stats = runStats(result), profit1000 = stats.total / 100 * (result.initial ?? INITIAL_EQUITY);
 	let peak = result.equityCurve[0]?.equity || (result.initial ?? INITIAL_EQUITY);
 	const drawdown = result.equityCurve.map(point => { peak = Math.max(peak, point.equity); return (point.equity / peak - 1) * 100; });
 	return { ...stats, profit1000, drawdown };
@@ -1037,17 +1075,20 @@ async function runBacktest() {
 		const leverage=Number($('leverage').value);
 		if(!Number.isFinite(leverage)||leverage<1||leverage>MAX_LEVERAGE)throw new Error(`레버리지는 1~${MAX_LEVERAGE}배 사이로 입력하세요.`);
 		LEVERAGE=leverage;
+		const capital=Number($('capital').value);
+		if(!Number.isFinite(capital)||capital<10||capital>100000000)throw new Error('투자 금액은 $10 ~ $100,000,000 사이로 입력하세요.');
+		INITIAL_EQUITY=capital;$('profitLabel').textContent=`$${fmtUsd(capital)} 기준 수익금`;
 		if(!symbol||end<=start)throw new Error('종목과 기간을 확인하세요.');
 		if(!directions.long&&!directions.short)throw new Error('LONG 또는 SHORT 중 하나는 ON으로 선택하세요.');
 		if($('strategy').value==='altTrend'){
 			if(interval!=='1h')throw new Error('알트코인 급등락 추세추종 전략은 1시간봉 전용입니다.');
 			if(end<=start)throw new Error('기간을 확인하세요.');
 			const fundingMode=$('funding').value;
-			const alt=await runAltBacktest({start,end,commission,directions,leverage,fundingMode});
+			const alt=await runAltBacktest({start,end,commission,directions,leverage,fundingMode,capital});
 			statsForResult(alt.result);renderTrades(alt.result.trades);
 			const chartSymbol=alt.result.trades.length?alt.result.trades[alt.result.trades.length-1].symbol:null;
 			if(chartSymbol)loadTradeChart(alt.rowsBySymbol.get(chartSymbol),alt.result.trades,{symbol:chartSymbol,rowsBySymbol:alt.rowsBySymbol});
-			$('periodLabel').textContent=`알트 ${alt.candidates}종목 · 1h · 운용자금 $${ALT_CAPITAL.toLocaleString()} · 레버리지 ${leverage}x · LONG ${directions.long?'ON':'OFF'} / SHORT ${directions.short?'ON':'OFF'}`;
+			$('periodLabel').textContent=`알트 ${alt.candidates}종목 · 1h · 운용자금 $${fmtUsd(capital)} · 레버리지 ${leverage}x · LONG ${directions.long?'ON':'OFF'} / SHORT ${directions.short?'ON':'OFF'}`;
 			$('strategyNote').hidden=false;$('strategyNote').textContent=alt.validationText;
 			setStatus(`알트 ${alt.candidates}종목 백테스트 완료 · 거래 ${alt.result.trades.length}건`,true);
 			return;
@@ -1525,10 +1566,10 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape' && se
 const STRATEGY_GUIDES = {
 	altTrend: {
 		title: '알트코인 급등락 추세추종 전략',
-		tagline: '바이낸스 USDT 무기한 선물 알트 · 1시간봉 전용 · 거래량 1~50위 매시간 감시 · 최대 5종목 · 종목당 최대 $200',
-		tags: ['다종목 포트폴리오', '1시간봉 전용', '롱·숏', '운용자금 $1,000', '실제 펀딩비 반영'],
-		stats: [['1년 수익률', '+150.1%', 'positive'], ['MDD', '-17.4%', 'negative'], ['승률', '64.7%'], ['거래 수', '1,402건'], ['앞 70% / 뒤 30%', '+107.8% / +42.4%']],
-		lead: '최근 1년(2025-12-12 ~ 2026-12-12) 기준 <b>+150.1%, MDD −17.4%, 승률 64.7%, 1,402건</b>입니다. 운용자금 $1,000, 수수료 0.06%, 실제 펀딩비를 포함한 결과입니다.',
+		tagline: '바이낸스 USDT 무기한 선물 알트 · 1시간봉 전용 · 거래량 1~50위 매시간 감시 · 최대 5종목 · 종목당 최대 투자 금액의 1/5',
+		tags: ['다종목 포트폴리오', '1시간봉 전용', '롱·숏', '투자 금액 입력 (기준 $1,000)', '실제 펀딩비 반영'],
+		stats: [['1년 수익률', '+121.1%', 'positive'], ['MDD', '-20.0%', 'negative'], ['승률', '64.2%'], ['거래 수', '1,421건'], ['앞 70% / 뒤 30%', '+80.2% / +40.9%']],
+		lead: '최근 1년(2025-12-12 ~ 2026-12-12) 기준 <b>+121.1%, MDD −20.0%, 승률 64.2%, 1,421건</b>입니다. 운용자금 $1,000, 레버리지 1배, 수수료 0.06%, 실제 펀딩비를 포함한 결과입니다.',
 		sections: [
 			{ title: '왜 이렇게 설계했나', paras: ['급등에 그대로 올라타는 방식은 이 1년 동안 손실이었습니다. 4ATR 이상 급등 직후 롱은 24시간 평균 <b>−3.1%, 승률 30%</b>였습니다. 반대로 같은 급등 후 숏은 +3.1%, 승률 70%였고, 학습·검증 구간 모두 양수였습니다.', '그래서 급등·급락 뒤 <b>새로 시작되는 반대 방향 추세</b>를 따라가도록 설계했습니다. 급등 후 꺾이기 시작하면 하락 추세를, 급락 후 돌아서면 반등 추세를 추종합니다. 데이터상 이쪽이 일관되게 수익이었습니다.'] },
 			{ title: '전략 규칙 (단순하게 유지)', items: [
@@ -1537,22 +1578,28 @@ const STRATEGY_GUIDES = {
 				'<b>롱</b>: 48시간 안에 25% 이상 급락한 종목이 직전 12봉 최고가를 종가로 넘으면 진입합니다(급락 후 반등).',
 				'<b>진입 시점</b>: 신호가 난 봉이 마감된 뒤 다음 봉 시가에 들어갑니다. 신호가 빈 자리보다 많으면 급등(급락) 폭이 큰 종목부터 채웁니다.',
 				'<b>청산</b>: 급등(급락) 직전 가격 쪽으로 75% 되돌리면 익절, 3×ATR(14)에서 손절, 숏은 최대 72시간·롱은 최대 24시간 보유 후 청산합니다.',
-				'<b>자금</b>: 손절까지의 손실이 거래당 $20가 되도록 수량을 정하고(종목당 최대 $200), 동시 보유는 최대 5종목입니다. 같은 종목은 청산 후 24시간 동안 다시 진입하지 않습니다.',
+				'<b>자금</b>: 손절까지의 손실이 거래당 투자 금액의 2%($1,000이면 $20)가 되도록 수량을 정하고, 종목당 최대 금액은 투자 금액의 1/5($1,000이면 $200)입니다. 동시 보유는 최대 5종목입니다. 같은 종목은 청산 후 24시간 동안 다시 진입하지 않습니다.',
+			] },
+			{ title: '레버리지 (격리 마진)', items: [
+				'종목당 최대 금액(투자 금액의 1/5)은 <b>증거금</b>입니다. 레버리지 L배면 포지션은 최대 (투자 금액 ÷ 5)×L, 거래당 손실 한도도 L배로 커집니다. 새 진입은 사용 가능 잔고(지갑 잔고 − 사용 중 증거금) 안에서만 합니다.',
+				'진입가 대비 약 100/L% 역행하면(유지증거금 0.5%) 손절보다 먼저 <b>강제청산</b>되어 그 종목 증거금을 잃습니다. 평가 자산이 0이 되면 모든 포지션을 정리하고 거래를 멈춥니다.',
+				'1년 연구 결과: <b>1배 +121% / MDD −20%</b> · <b>2배 +264% / −27%</b> (강제청산 10건) · <b>3배 +353% / −40%</b> (59건) · <b>5배 이상은 첫 분기 안에 계좌 소진</b>. 손절이 3×ATR로 넓어 5배부터는 손절보다 강제청산이 먼저 옵니다. <b>3배 이하</b>만 권장합니다.',
 			] },
 			{ title: '검증 결과', items: [
 				'바이낸스 선물 알트 506종목의 1년치 1시간봉과 실제 펀딩비로 매시간 그 시점의 거래량 순위를 재구성해 검증했습니다(오늘 순위로 과거를 고르지 않음).',
-				'앞 70% 구간 <b>+107.8%</b>, 뒤 30% 구간 <b>+42.4%</b>이고, 4개 분기 모두 수익이었습니다.',
-				'숏 1,197건(승률 66.8%)이 수익의 대부분이고, 롱 205건(승률 52.7%)은 펀딩비를 받는 쪽이라 숏의 펀딩비 부담을 일부 상쇄합니다.',
-				'수수료를 0.1%로 올려도 수익이 크게 줄지 않습니다(거래당 위험을 $10로 낮춘 기준 +75.5% → +69.4%).',
+				'앞 70% 구간 <b>+80.2%</b>, 뒤 30% 구간 <b>+40.9%</b>이고, 4개 분기 모두 수익이었습니다(+41.1% / +4.0% / +52.7% / +23.4%).',
+				'숏 1,217건(승률 66.1%, +$1,061)이 수익의 대부분이고, 롱 204건(승률 52.5%, +$163)은 펀딩비를 받는 쪽이라 숏의 펀딩비 부담을 일부 상쇄합니다.',
+				'수수료를 0.1%로 올려도 +108.8%(MDD −21.4%)로 크게 줄지 않습니다. 거래당 위험을 $10로 낮추면 +60.6% / MDD −12.7%입니다.',
 				'주변 설정도 대부분 양수입니다: 보유 48~120시간, 롱 기준 20~30%, 상장 경과 72~336시간, 재진입 대기 12~48시간.',
 				'앱의 계산 엔진은 연구 엔진과 거래 단위까지 완전히 일치합니다. 실제 바이낸스 데이터로 21일 구간을 앱에서 끝까지 돌려도 연구 결과와 같았습니다.',
 			] },
 			{ title: '결과를 볼 때 감안할 점', warn: true, items: [
-				'<b>민감한 파라미터</b>: 급등 기준을 25%에서 30%로 바꾸면 수익이 +24%로, 되돌림 비율을 0.9로 바꾸면 −12%로 떨어집니다(위험 $10 기준). 이 두 값은 과최적화 위험이 남아 있습니다.',
-				'<b>펀딩비 부담</b>: 급등 코인에는 숏이 몰려 펀딩비가 크게 음수가 되고, 1년간 약 $660을 냈습니다(위 결과에 반영됨). 이런 종목을 피하는 필터도 시험했지만, 하필 그 종목들이 가장 크게 하락해서 수익이 사라졌습니다. 그래서 필터는 넣지 않았습니다.',
+				'<b>민감한 파라미터</b>: 급등 기준을 25%→30%로 바꾸면 +45.9%, 되돌림 비율을 0.75→0.9로 바꾸면 −24.5%(0.6이면 +52.5%)입니다. 계산 정밀도(float32↔float64)만 바꿔도 25% 경계에 걸친 신호 몇 개가 달라져 +150%↔+121%로 바뀔 만큼 경로에 민감합니다. 이 두 값은 과최적화 위험이 남아 있습니다.',
+				'<b>펀딩비 부담</b>: 급등 코인에는 숏이 몰려 펀딩비가 크게 음수가 되고, 1년간 약 $610을 냈습니다(위 결과에 반영됨, 레버리지 L배면 펀딩비도 L배). 이런 종목을 피하는 필터도 시험했지만, 하필 그 종목들이 가장 크게 하락해서 수익이 사라졌습니다. 그래서 필터는 넣지 않았습니다.',
 				'<b>생존 편향</b>: 현재 상장된 선물만 받을 수 있어, 기간 중 상장폐지된 종목은 빠져 있습니다.',
-				'<b>첫 실행 시간</b>: 1년 기준 약 5분 걸립니다(전 종목 일봉 → 상위권이었던 날 앞뒤 구간만 1시간봉 수집). 같은 세션에서 다시 실행하면 캐시를 써서 즉시 끝납니다.',
-				'<b>일부 설정 미적용</b>: 금액을 고정해 운용하므로 복리 설정은 적용되지 않습니다. 레버리지는 필요 증거금만 바꾸고 손익에는 영향이 없습니다. 종목 입력창은 쓰지 않습니다(종목 자동 선택).',
+				'<b>첫 실행 시간</b>: 1년 기준 약 10분 걸립니다. 전 종목 일봉 → 상위권이었던 날 앞뒤 구간만 1시간봉 수집(약 5분), 실제 펀딩비는 실제로 보유한 구간만 조회(바이낸스 한도 5분 500회, 약 5분). 같은 세션에서 다시 실행하면 캐시를 써서 바로 끝납니다.',
+				'<b>투자 금액</b>: 입력한 금액에 비례해 종목당 한도·거래당 위험이 정해지므로 수익률·MDD는 금액과 상관없이 같고, 수익금만 비례합니다(위 연구 수치는 $1,000 기준).',
+				'<b>일부 설정 미적용</b>: 종목당 금액을 고정해 운용하므로 복리 설정은 적용되지 않습니다. 종목 입력창은 쓰지 않습니다(종목 자동 선택).',
 			] },
 		],
 	},

@@ -1,4 +1,4 @@
-# Coin Strategy Backtest
+# SIKJIN Simulator
 
 - 정적 HTML/CSS/JavaScript 앱이며 Binance 공개 API만 사용합니다.
 - 실거래 기능 및 API 키 연동을 추가하지 않습니다.
