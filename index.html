@@ -27,7 +27,9 @@
 					<option value="aiHighWin">AI 높은승률전략</option>
 					<option value="turtle3">터틀전략3 (SOXLB 1시간봉 전용 최적화)</option>
 					<option value="ai1">AI전략1 (SOXLB 1시간봉 · 슈퍼트렌드+MACD)</option>
-					<option value="altTrend">알트코인 급등락 추세추종 전략 (거래량 1~50위 · 최대 5종목)</option>
+					<option value="ai2">AI전략2 (SOXLB_뉴욕세션스위칭 · 1시간봉)</option>
+					<option value="ai2k">AI전략2 (KORU_서울세션스위칭 · 1시간봉)</option>
+					<option value="altTrend">알트코인 급등락 추세추종 전략 (거래대금 1~50위 · 최대 20종목 · 롱)</option>
 					<option value="turtleSupplement1">터틀전략 - 보완1</option>
 				</select>
 				<button id="deleteStrategy" type="button" class="icon-button" title="선택한 전략 영구 삭제 (되돌릴 수 없음)" aria-label="선택한 전략 영구 삭제">삭제</button>
@@ -41,7 +43,7 @@
 			<label>투자 금액 ($)<input id="capital" type="number" value="1000" min="10" step="100" title="알트코인 급등락 전략은 종목당 최대 이 금액의 1/5" /></label>
 			<label>수수료 (1회 기준 %)<input id="commission" type="number" value="0.05" min="0" max="100" step="0.01" /></label>
 			<label>복리
-				<select id="compounding"><option value="on" selected>ON · 수익 재투자</option><option value="off">OFF · 수익 보존</option></select>
+				<select id="compounding"><option value="on">ON · 수익 재투자</option><option value="off" selected>OFF · 수익 보존</option></select>
 			</label>
 			<label>LONG
 				<select id="longMode"><option value="on" selected>ON · 롱 진입</option><option value="off">OFF · 롱 차단</option></select>
