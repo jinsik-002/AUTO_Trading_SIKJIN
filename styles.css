@@ -106,3 +106,29 @@ tbody tr:hover { background:#171b20; }
 .empty { text-align:center; color:var(--muted); padding:30px; }
 @media(max-width:1000px){.controls{grid-template-columns:repeat(2,minmax(0,1fr))}.summary{grid-template-columns:repeat(3,1fr)}.period-reports,.charts{grid-template-columns:1fr}.chart-panel{height:360px}}
 @media(max-width:600px){.shell{padding:12px}.topbar{align-items:flex-start}.controls,.summary{grid-template-columns:1fr}.summary article{padding:11px}.period-report .panel-head>span{max-width:120px;text-align:right}.chart-panel{height:320px}.chart-panel canvas{height:260px}#tradeChart{height:330px}.trade-chart-head{align-items:flex-start;flex-direction:column}.trade-chart-tools{width:100%;align-items:flex-start;flex-direction:column;gap:10px}.trade-chart-head label{width:100%;justify-content:space-between}.trade-zoom{width:100%;justify-content:space-between}.trade-zoom input{flex:1;max-width:180px}.status{display:none}}
+
+/* 전략 권장값 표시 · 이동평균선 (2026-12 추가) */
+.recommend-hint { color:var(--cyan); font-size:10px; font-weight:600; }
+.trade-chart-tools { flex-wrap:wrap; justify-content:flex-end; }
+.ma-tools { display:flex; flex-direction:column; gap:6px; color:var(--muted); font-size:11px; }
+.ma-tools small { color:#6f7882; }
+.ma-inputs { display:flex; gap:5px; height:32px; align-items:center; }
+.ma-inputs label { display:flex; align-items:center; gap:3px; }
+.ma-inputs i { width:10px; height:3px; border-radius:2px; display:inline-block; }
+.ma-inputs input { width:52px; height:32px; padding:0 6px; font-size:12px; }
+@media(max-width:600px){.ma-inputs{flex-wrap:wrap;height:auto}.ma-inputs input{width:46px}}
+.controls label[hidden] { display:none; }
+/* 일별·월별 → 기간 상세 */
+.period-row { cursor:pointer; }
+.period-row:hover td { background:#15212d; }
+.period-row:focus { outline:2px solid var(--cyan); outline-offset:-2px; }
+.period-more { color:var(--cyan); font-weight:700; margin-left:4px; }
+.detail-table { max-height:340px; margin:0 0 10px; border:1px solid var(--line); border-radius:6px; }
+.detail-table td,.detail-table th { padding:8px 10px; }
+.period-perf { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:0 0 12px; }
+.period-perf div { border:1px solid var(--line); border-radius:6px; padding:9px 11px; }
+.period-perf span { color:var(--muted); display:block; font-size:11px; margin-bottom:4px; }
+.period-perf b { font-size:15px; font-variant-numeric:tabular-nums; }
+.period-perf em { color:var(--muted); display:block; font-size:10px; font-style:normal; margin-top:3px; }
+@media(max-width:1000px){.period-perf{grid-template-columns:repeat(2,1fr)}}
+.label-row { display:flex; align-items:baseline; gap:6px; }

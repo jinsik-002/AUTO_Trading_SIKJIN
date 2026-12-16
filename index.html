@@ -14,7 +14,8 @@
 		</header>
 
 		<section class="controls">
-			<label>종목(심볼)<input id="symbol" value="SOXLBUSDT" placeholder="예: BTCUSDT 또는 BTC/USDT" spellcheck="false" /></label>
+			<label id="symbolField">종목(심볼)<input id="symbol" value="SOXLBUSDT" placeholder="예: BTCUSDT 또는 BTC/USDT" spellcheck="false" /></label>
+			<label id="altSlotsField" hidden title="알트코인 급등락 전략이 한 번에 들고 있을 최대 종목 수. 종목당 증거금 = 투자 금액(복리 ON이면 평가 자산) ÷ 이 숫자">최대 동시 보유 종목 수<select id="altSlots"></select></label>
 			<div class="strategy-field">
 				<div class="strategy-field-head"><label for="strategy">거래 전략</label><button id="strategyInfo" type="button" class="guide-link" title="선택한 전략의 규칙·설계 이유·검증 결과·주의점 보기" aria-haspopup="dialog">ⓘ 전략 소개</button></div>
 				<div class="strategy-row">
@@ -29,7 +30,7 @@
 					<option value="ai1">AI전략1 (SOXLB 1시간봉 · 슈퍼트렌드+MACD)</option>
 					<option value="ai2">AI전략2 (SOXLB_뉴욕세션스위칭 · 1시간봉)</option>
 					<option value="ai2k">AI전략2 (KORU_서울세션스위칭 · 1시간봉)</option>
-					<option value="altTrend">알트코인 급등락 추세추종 전략 (거래대금 1~50위 · 최대 20종목 · 롱)</option>
+					<option value="altTrend">알트코인 급등락 추세추종 전략 (거래대금 1~50위 · 최대 종목 수 선택 · 롱)</option>
 					<option value="turtleSupplement1">터틀전략 - 보완1</option>
 				</select>
 				<button id="deleteStrategy" type="button" class="icon-button" title="선택한 전략 영구 삭제 (되돌릴 수 없음)" aria-label="선택한 전략 영구 삭제">삭제</button>
@@ -40,9 +41,9 @@
 			<label>봉 간격
 				<select id="interval"><option value="1h">1시간봉</option><option value="4h">4시간봉</option><option value="12h">12시간봉</option><option value="1d">일봉</option></select>
 			</label>
-			<label>투자 금액 ($)<input id="capital" type="number" value="1000" min="10" step="100" title="알트코인 급등락 전략은 종목당 최대 이 금액의 1/5" /></label>
+			<label>투자 금액 ($)<input id="capital" type="number" value="100" min="10" step="10" title="알트코인 급등락 전략은 종목당 증거금 = 이 금액 ÷ 최대 동시 보유 종목 수" /></label>
 			<label>수수료 (1회 기준 %)<input id="commission" type="number" value="0.05" min="0" max="100" step="0.01" /></label>
-			<label>복리
+			<label><span class="label-row">복리 <small id="compoundHint" class="recommend-hint"></small></span>
 				<select id="compounding"><option value="on">ON · 수익 재투자</option><option value="off" selected>OFF · 수익 보존</option></select>
 			</label>
 			<label>LONG
@@ -51,7 +52,7 @@
 			<label>SHORT
 				<select id="shortMode"><option value="on" selected>ON · 숏 진입</option><option value="off">OFF · 숏 차단</option></select>
 			</label>
-			<label>레버리지 (1~20배)<input id="leverage" type="number" value="1" min="1" max="20" step="1" title="교차 마진 기준 · 유지증거금 0.5% 도달 시 강제청산" /></label>
+			<label><span class="label-row">레버리지 (1~20배) <small id="leverageHint" class="recommend-hint"></small></span><input id="leverage" type="number" value="1" min="1" max="20" step="1" title="교차 마진 기준 · 유지증거금 0.5% 도달 시 강제청산" /></label>
 			<label>펀딩비 (8시간마다)
 				<select id="funding"><option value="actual" selected>실제 · 바이낸스 선물 기록</option><option value="fixed">고정 · 0.01% / 8시간</option><option value="off">미반영</option></select>
 			</label>
@@ -92,6 +93,7 @@
 			<div class="trade-chart-head">
 				<div><span class="kicker">Price &amp; Execution</span><h2>캔들 및 매매 내역 <span id="tradeChartSymbol" class="chart-symbol"></span></h2></div>
 				<div class="trade-chart-tools">
+					<div class="ma-tools"><span>이동평균선 <small>(봉 수 · 비우면 끔 · 최대 5개)</small></span><div id="maInputs" class="ma-inputs" aria-label="이동평균선 기간"></div></div>
 					<label>표시 범위<select id="tradeChartRange"><option value="300">최근 300봉</option><option value="600" selected>최근 600봉</option><option value="1200">최근 1,200봉</option><option value="all">전체 기간</option><option value="custom">직접 조절</option></select></label>
 					<div class="trade-zoom" aria-label="차트 확대·축소"><button id="tradeZoomOut" type="button" title="축소" aria-label="차트 축소">−</button><input id="tradeZoomSlider" type="range" min="20" max="3000" step="1" value="600" aria-label="표시 봉 수" /><output id="tradeZoomValue" for="tradeZoomSlider">600봉</output><button id="tradeZoomIn" type="button" title="확대" aria-label="차트 확대">+</button></div>
 				</div>
@@ -112,6 +114,14 @@
 			<button id="strategyDialogClose" type="button" class="dialog-close" aria-label="전략 소개 닫기">닫기 ✕</button>
 		</div>
 		<div id="strategyDialogBody" class="dialog-body"></div>
+	</dialog>
+
+	<dialog id="periodDialog" class="strategy-dialog" aria-labelledby="periodDialogTitle">
+		<div class="dialog-head">
+			<div><span class="kicker">Period Detail</span><h2 id="periodDialogTitle">기간 투자 성과</h2><p id="periodDialogTagline" class="guide-tagline"></p></div>
+			<button id="periodDialogClose" type="button" class="dialog-close" aria-label="기간 상세 닫기">닫기 ✕</button>
+		</div>
+		<div id="periodDialogBody" class="dialog-body"></div>
 	</dialog>
 	<script src="app.js"></script>
 </body>
