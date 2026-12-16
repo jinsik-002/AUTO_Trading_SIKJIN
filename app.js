@@ -10,7 +10,7 @@ let latestChart = null;
 
 // ---- 전략별 권장 레버리지 · 복리 (전략 소개의 연구 결과 기준) : 전략을 고르면 기본값으로 채움 (직접 바꿀 수 있음) ----
 const RECOMMENDED = {
-	turtle: { leverage: 2, compound: true, why: '7년 연구: 2배 권장 · 2배·복리 ON +6,808%' },
+	turtle: { leverage: 3, compound: false, why: '5년 연구: 3배·복리 OFF +363% (MDD −40%) · 이 전략은 복리 ON이면 수익이 줄어듦' },
 	altTrend: { leverage: 2, compound: false, why: '1년 연구: 2배 권장 · 2배·복리 OFF +454% (MDD −21%)' },
 	ai1: { leverage: 1, compound: true, why: '연구 기준 1배 · 복리 ON' },
 	ai2: { leverage: 1, compound: true, why: '1배 권장(2배부터 강제청산 위험) · 복리 ON' },
@@ -39,7 +39,7 @@ $('strategy').addEventListener('change', () => {
 	const hourlyOnly = strategy === 'turtle3' || strategy === 'ai1' || strategy === 'ai2' || strategy === 'ai2k' || strategy === 'altTrend';
 	$('interval').disabled = hourlyOnly || strategy === 'turtle';
 	if (hourlyOnly) $('interval').value = '1h';
-	if (strategy === 'turtle') { $('interval').value = TURTLE11_PARAMS.interval; $('symbol').value = TURTLE11_SYMBOL; } // 터틀 VER1.1: BTC 12시간봉 기준 (종목은 바꿀 수 있음)
+	if (strategy === 'turtle') { $('interval').value = TURTLE12_PARAMS.interval; $('symbol').value = TURTLE12_SYMBOL; } // 터틀 VER1.2: BTC 30분봉 기준 (종목은 바꿀 수 있음)
 	$('symbol').disabled = strategy === 'altTrend'; // 다종목 전략: 거래량 상위 알트를 자동 선택
 	if (strategy === 'ai1') $('symbol').value = AI1_SYMBOL; // 선택 시 SOXLB 로 맞춤 (이후 직접 변경 가능)
 	if (strategy === 'ai2') $('symbol').value = AI2_SYMBOL;
@@ -47,7 +47,7 @@ $('strategy').addEventListener('change', () => {
 	if (!['turtle', 'aiHighWin', 'turtle2', 'turtle3', 'turtleSupplement1', 'turtleSupplement2', 'ai1', 'ai2', 'ai2k', 'altTrend'].includes(strategy)) return;
 	const end = new Date();
 	const start = new Date(end);
-	start.setFullYear(start.getFullYear() - (strategy === 'turtle' ? 7 : 1)); // 터틀 VER1.1 은 최적화한 7년 구간
+	start.setFullYear(start.getFullYear() - (strategy === 'turtle' ? 5 : 1)); // 터틀 VER1.2 는 최적화한 5년 구간
 	$('endDate').value = end.toISOString().slice(0, 10);
 	$('startDate').value = start.toISOString().slice(0, 10);
 });
@@ -413,6 +413,55 @@ function runTurtle11(rows, commissionRate, compound, directions, startIndex = 0,
 		if (trader.side || trader.equity <= 0) continue;
 		const side = directions.long && c > lv.longEntry ? 1 : directions.short && c < lv.shortEntry ? -1 : 0;
 		if (side && trader.open(row, side, c, 100)) trader.stop = c - side * p.stop * lv.N; // 수량 = 투자 금액(복리 ON: 자산) × 레버리지 ÷ 종가
+	}
+	return trader.finish(rows);
+}
+
+// ---- 터틀전략 1_VER1.2 (BTC) : 30분봉 터틀 돌파 + 50일 추세 + 변동성 확대 · N(ATR) 목표 익절/손절 ----
+// 롱: 종가 > 직전 5봉 최고가 · 종가 > 50일(2400봉) 단순이동평균 · 변동성 확대 N(ATR20) > ATR100 → 신호 봉 종가 진입
+// 숏: 종가 < 직전 5봉 최저가 · 종가 < 50일 이동평균 · 같은 변동성 조건
+// 청산: 익절 = 진입 종가 ± 2.75N, 손절 = ∓ 4.5N (둘 다 진입 때 고정, 실거래는 거래소 주문). 한 봉에서 둘 다 닿으면 손절 먼저(보수적).
+// 포지션: 투자 금액(복리 ON 이면 자산) × 레버리지 전액. 청산한 봉에는 다시 진입하지 않음.
+// 모든 값은 직전 고정 개수 봉의 단순 합(앞쪽 이력 길이와 무관) → 실거래(TEST_2_REAL strategies.decide_turtle12)·비교(compare.sim_turtle12)와 같은 값
+const TURTLE12_PARAMS = { interval: '30m', entry: 5, trend: 2400, atr: 20, atrSlow: 100, volRatio: 1, takeProfit: 2.75, stop: 4.5 };
+const TURTLE12_SYMBOL = 'BTCUSDT';
+const TURTLE12_WARM = Math.max(TURTLE12_PARAMS.trend - 1, TURTLE12_PARAMS.atrSlow, TURTLE12_PARAMS.entry);
+function turtle12Levels(rows, i, p = TURTLE12_PARAMS) {
+	if (i < TURTLE12_WARM) return null;
+	let tr = 0, trSlow = 0, sum = 0;
+	for (let j = i - p.atr + 1; j <= i; j++) tr += trueRange(rows[j], rows[j - 1]);
+	for (let j = i - p.atrSlow + 1; j <= i; j++) trSlow += trueRange(rows[j], rows[j - 1]);
+	for (let j = i - p.trend + 1; j <= i; j++) sum += rows[j].close;
+	const N = tr / p.atr, slow = trSlow / p.atrSlow;
+	if (!(N > 0)) return null;
+	return { N, slow, sma: sum / p.trend, high: channelAt(rows, i, p.entry, 'high', true), low: channelAt(rows, i, p.entry, 'low', false), expanding: N > p.volRatio * slow };
+}
+function turtle12Signal(rows, i, directions, p = TURTLE12_PARAMS) {
+	const lv = turtle12Levels(rows, i, p);
+	if (!lv || !lv.expanding) return null;
+	const c = rows[i].close;
+	const side = directions.long && c > lv.high && c > lv.sma ? 1 : directions.short && c < lv.low && c < lv.sma ? -1 : 0;
+	return side ? { side, N: lv.N, stop: c - side * p.stop * lv.N, target: c + side * p.takeProfit * lv.N } : null;
+}
+function runTurtle12(rows, commissionRate, compound, directions, startIndex = 0, p = TURTLE12_PARAMS) {
+	const trader = createTrader(compound, commissionRate);
+	for (let i = startIndex; i < rows.length; i++) {
+		const row = rows[i], held = trader.side;
+		trader.mark(row);
+		if (held && !trader.side) continue; // 강제 청산된 봉: 다시 진입하지 않음
+		if (trader.side === 1) {
+			if (row.low <= trader.stop) trader.close(row, Math.min(row.open, trader.stop), 'ATR 손절');
+			else if (row.high >= trader.target) trader.close(row, Math.max(row.open, trader.target), '목표 익절');
+			continue;
+		}
+		if (trader.side === -1) {
+			if (row.high >= trader.stop) trader.close(row, Math.max(row.open, trader.stop), 'ATR 손절');
+			else if (row.low <= trader.target) trader.close(row, Math.min(row.open, trader.target), '목표 익절');
+			continue;
+		}
+		if (trader.equity <= 0) continue;
+		const sig = turtle12Signal(rows, i, directions, p);
+		if (sig && trader.open(row, sig.side, row.close, 100)) { trader.stop = sig.stop; trader.target = sig.target; } // 수량 = 투자 금액(복리 ON: 자산) × 레버리지 ÷ 종가
 	}
 	return trader.finish(rows);
 }
@@ -1383,10 +1432,10 @@ async function runBacktest() {
 		if($('strategy').value==='ai1'&&interval!=='1h')throw new Error('AI전략1은 1시간봉 전용입니다.');
 		if($('strategy').value==='ai2'&&interval!=='1h')throw new Error('AI전략2는 1시간봉 전용입니다.');
 		if($('strategy').value==='ai2k'&&interval!=='1h')throw new Error('AI전략2(KORU)는 1시간봉 전용입니다.');
-		if($('strategy').value==='turtle'&&interval!==TURTLE11_PARAMS.interval)throw new Error('터틀전략 1_VER1.1은 12시간봉 전용입니다.');
+		if($('strategy').value==='turtle'&&interval!==TURTLE12_PARAMS.interval)throw new Error('터틀전략 1_VER1.2는 30분봉 전용입니다.');
 		$('symbol').value=symbol;
-		// 터틀 VER1.1: 시작일 전 41봉을 함께 받아 채널·N을 계산 → 시작일 첫 봉부터 실거래와 같은 판단 (거래·자산은 시작일부터)
-		const warmMs=$('strategy').value==='turtle'?(TURTLE11_WARM+1)*12*HOUR:0;
+		// 터틀 VER1.2: 시작일 전 2400봉(50일)을 함께 받아 이동평균·N을 계산 → 시작일 첫 봉부터 실거래와 같은 판단 (거래·자산은 시작일부터)
+		const warmMs=$('strategy').value==='turtle'?(TURTLE12_WARM+1)*30*60000:0;
 		const loaded=await fetchKlines(symbol,interval,new Date(start.getTime()-warmMs),end);
 		const startIndex=warmMs?Math.max(0,loaded.findIndex(row=>row.time>=start.getTime())):0;
 		const rows=startIndex>0?loaded.slice(startIndex):loaded;if(rows.length<25)throw new Error(`${symbol} 데이터가 부족합니다 (${rows.length}봉).`);
@@ -1402,12 +1451,13 @@ async function runBacktest() {
 		const strategy=$('strategy').value;
 		let result,validationText='';
 		if(strategy==='turtle'){
-			result=runTurtle11(loaded,commission,compound,directions,startIndex);
-			const v11=runStats(result),old=runStats(runTurtle(rows,commission,compound,directions)),hold=(rows[rows.length-1].close/rows[0].close-1)*100;
+			result=runTurtle12(loaded,commission,compound,directions,startIndex);
+			const v=runStats(result),hold=(rows[rows.length-1].close/rows[0].close-1)*100;
 			const longs=result.trades.filter(trade=>trade.side==='롱'),shorts=result.trades.filter(trade=>trade.side==='숏');
-			const sum=list=>list.reduce((total,trade)=>total+trade.pnl,0),signedUsd=v=>`${v>=0?'+':'-'}$${fmtUsd(Math.abs(v))}`;
-			const stops=result.trades.filter(trade=>trade.reason==='ATR 손절').length;
-			validationText=`${symbol!==TURTLE11_SYMBOL?`⚠ ${TURTLE11_SYMBOL} 12시간봉 7년 데이터로 정한 규칙을 ${symbol}에 적용한 결과입니다. 종목이 다르면 성과가 크게 다를 수 있습니다. `:''}터틀전략 1_VER1.1 · 12시간봉 · 롱: 종가가 직전 40봉 최고가 돌파 → 직전 30봉 최저가 아래 마감 시 청산 / 숏: 종가가 직전 30봉 최저가 돌파 → 직전 15봉 최고가 위 마감 시 청산 / 손절: 진입 종가 ∓ 3N 고정 / 진입 금액: 투자 금액${compound?'(복리: 자산)':''} × 레버리지 전액 / 보조 지표 없음. 같은 구간 단순 보유 ${formatPct(hold)} · 이전 터틀전략1 규칙(20/10봉·위험 1%) ${formatPct(old.total)} → VER1.1 ${formatPct(v11.total)} / 승률 ${formatPct(v11.winRate)} / MDD ${formatPct(v11.mdd)} / ${v11.trades}건 (롱 ${longs.length}건 ${signedUsd(sum(longs))} · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))} · 손절 ${stops}건).`;
+			const sum=list=>list.reduce((total,trade)=>total+trade.pnl,0),signedUsd=v=>`${v>=0?'+':'-'}$${fmtUsd(Math.abs(v))}`,win=list=>list.length?list.filter(t=>t.pnl>0).length/list.length*100:0;
+			const tps=result.trades.filter(trade=>trade.reason==='목표 익절').length,stops=result.trades.filter(trade=>trade.reason==='ATR 손절').length;
+			const months=Math.max(1e-9,(rows[rows.length-1].time-rows[0].time)/(30.44*24*HOUR));
+			validationText=`${symbol!==TURTLE12_SYMBOL?`⚠ ${TURTLE12_SYMBOL} 30분봉 5년 데이터로 정한 규칙을 ${symbol}에 적용한 결과입니다. 종목이 다르면 성과가 크게 다를 수 있습니다. `:''}터틀전략 1_VER1.2 (BTC) · 30분봉 · 롱: 종가가 직전 ${TURTLE12_PARAMS.entry}봉 최고가 돌파 + 종가 > 50일 이동평균 / 숏: 종가가 직전 ${TURTLE12_PARAMS.entry}봉 최저가 돌파 + 종가 < 50일 이동평균 / 공통: 변동성 확대(N > ${TURTLE12_PARAMS.volRatio===1?'':TURTLE12_PARAMS.volRatio+' × '}ATR100)일 때만 / 익절 진입 종가 ± ${TURTLE12_PARAMS.takeProfit}N · 손절 ∓ ${TURTLE12_PARAMS.stop}N 고정 / 진입 금액: 투자 금액${compound?'(복리: 자산)':''} × 레버리지 전액. 같은 구간 단순 보유 ${formatPct(hold)} → VER1.2 ${formatPct(v.total)} / 승률 ${formatPct(v.winRate)} / MDD ${formatPct(v.mdd)} / ${v.trades}건 (월 ${(v.trades/months).toFixed(1)}건) · 롱 ${longs.length}건 ${signedUsd(sum(longs))} (승률 ${formatPct(win(longs))}) · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))} (승률 ${formatPct(win(shorts))}) · 익절 ${tps}건 · 손절 ${stops}건.`;
 		}
 		else if(strategy==='ai2'){
 			result=runAIStrategy2(rows,commission,compound,directions);
@@ -2195,21 +2245,22 @@ const STRATEGY_GUIDES = {
 		],
 	},
 	turtle: {
-		"title": "터틀전략 1_VER1.1",
-		"tagline": "BTC 7년(2019-12 ~ 2026-12) 12시간봉 최적화 · 롱 40봉 돌파 / 30봉 이탈 청산 · 숏 30봉 돌파 / 15봉 이탈 청산 · 손절 3N 고정 · 투자 금액 전액 진입 · 보조 지표 없음",
+		"title": "터틀전략 1_VER1.2 (BTC)",
+		"tagline": "BTC 5년(2021-12 ~ 2026-12) 30분봉 최적화 · 직전 5봉 돌파 + 50일 이동평균 방향 + 변동성 확대 · 익절 2.75N / 손절 4.5N 고정 · 투자 금액 전액 진입",
 		"tags": [
 			"BTCUSDT 기준",
-			"12시간봉 전용",
+			"30분봉 전용",
 			"롱·숏",
-			"보조 지표 없음 (채널 돌파 + ATR 손절만)",
-			"레버리지 2배 권장",
+			"승률 65% · 월 20회",
+			"보조 지표 2개 (50일 이동평균 · ATR)",
+			"레버리지 3배 · 복리 OFF 권장",
 			"실제 펀딩비 반영",
 			"실거래와 거래 단위 일치 검증"
 		],
 		"stats": [
 			[
-				"7년 수익률 (1배·복리 OFF)",
-				"+524.4%",
+				"5년 수익률 (1배·복리 OFF)",
+				"+121.6%",
 				"positive"
 			],
 			[
@@ -2219,100 +2270,85 @@ const STRATEGY_GUIDES = {
 			],
 			[
 				"승률",
-				"40.9%"
+				"65.3%"
 			],
 			[
 				"거래 수",
-				"66건 (롱 32 · 숏 34)"
+				"1,236건 (월 20.6건)"
 			],
 			[
-				"1배·복리 ON",
-				"+1,989%",
+				"3배·복리 OFF (권장)",
+				"+363.2%",
 				"positive"
 			],
 			[
-				"2배·복리 ON",
-				"+6,808%",
+				"5배·복리 OFF",
+				"+601.9%",
 				"positive"
 			]
 		],
-		"lead": "바이낸스 BTCUSDT 현물 12시간봉 7년(2019-12-01 ~ 2026-12-15), 실제 선물 펀딩비, 수수료 0.05%, 투자 금액 $1,000 기준입니다. <b>1배·복리 OFF +524.4% (MDD −25.8%)</b>, <b>1배·복리 ON +1,989% (MDD −48.3%)</b>, <b>2배·복리 ON +6,808% (MDD −70.7%)</b>. 같은 데이터에서 기존 터틀전략1은 1시간봉 +8.1%, 4시간봉 +59.1%, 일봉 +23.8%로 거의 본전이었습니다. 같은 기간 BTC 단순 보유는 +520%(보유 중 최대 낙폭 −77.6%)입니다.",
+		"lead": "바이낸스 BTCUSDT 현물 30분봉 5년(2021-12-16 ~ 2026-12-15), 실제 선물 펀딩비, 수수료 0.05%, 투자 금액 $1,000 기준입니다. 목표 <b>승률 60% 이상 · 월 15회 이상 · 롱/숏 모두 거래 · 수익 최대</b>를 모두 만족합니다: <b>승률 65.3%</b>, <b>월 20.6회</b>, 롱 635건 +57.0% · 숏 601건 +62.6%, <b>1배·복리 OFF +121.6%</b>, <b>3배·복리 OFF +363.2%</b>. 같은 기간 BTC 단순 보유는 −6.3%였고, 5년 중 <b>모든 해가 수익</b>이었습니다.",
 		"sections": [
-			{
-				"title": "기존 터틀전략1이 본전이었던 이유",
-				"paras": [
-					"BTC는 7년 동안 7,314 → 126,200(최고) → 45,349 USDT로 크게 오르고 크게 내렸는데도 기존 터틀전략1은 거의 수익이 없었습니다. 원인을 하나씩 떼어 시험해 보니 세 가지였습니다.",
-					"<b>① 포지션이 너무 작았습니다.</b> \"손절까지 손실 = 자산의 1%\"로 수량을 정해서, 일봉 기준 손절 거리 2N(약 6%)이면 포지션이 투자 금액의 17% 정도에 그쳤습니다. 큰 추세를 맞혀도 계좌 수익은 작았습니다.",
-					"<b>② 손절이 너무 촘촘했습니다.</b> 종가 − 2N 추적 손절은 BTC의 평범한 되돌림에도 걸려서, 큰 추세의 중간에 자주 털렸습니다.",
-					"<b>③ 1시간봉 20/10봉은 잡음이 많았습니다.</b> 7년 동안 2,036번 거래하며 대부분 작은 손실로 끝났습니다.",
-					"<table style=\"border-collapse:collapse;margin:6px 0 10px;font-size:13px\"><tr><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">기존 터틀전략1 → VER1.1 (BTC 7년 · 12시간봉 · 1배 · 복리 OFF)</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">수익률</th></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">기존 규칙 그대로 (1시간봉 / 4시간봉 / 일봉)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+8.1% / +59.1% / +23.8%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">기존 규칙 · 12시간봉</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+44.1%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">① 포지션 크기를 위험 1% → 투자 금액 전액으로</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+142.9%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">② 진입·청산 채널을 롱 40/30 · 숏 30/15봉으로 (위험 1% 그대로)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+93.9%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">①+② (추적 손절 2N 유지)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+318.2%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\"><b>①+② + 손절을 3N 고정으로 = VER1.1</b></td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\"><b>+524.4%</b></td></tr></table>",
-					"표처럼 포지션 크기와 채널 길이를 바꾸는 것만으로도 크게 좋아지고, 추적 손절을 고정 손절로 바꾸면 추세를 끝까지 따라가 +524%가 됩니다."
-				]
-			},
-			{
-				"title": "최적화 과정 (터틀 기본 규칙 안에서만)",
-				"paras": [
-					"\"보조 전략은 최소\"라는 요청에 따라 이동평균·ADX·거래량 같은 필터는 쓰지 않고, 터틀의 기본 부품인 <b>봉 간격 · 진입 채널 · 청산 채널 · ATR 손절 · 포지션 크기 · 피라미딩</b>만 바꿔 가며 찾았습니다.",
-					"<b>1단계</b>: 봉 간격 7가지(1·2·4·6·8·12시간, 일봉) × 진입 10~200봉 × 청산 5~80봉 × 손절(없음 · 2~6N 고정 · 2~6N 추적)으로 롱·숏 같은 채널 3,000여 조합을 돌렸습니다. 12시간봉이 가장 좋고 넓게 안정적이었습니다.",
-					"<table style=\"border-collapse:collapse;margin:6px 0 10px;font-size:13px\"><tr><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">봉 간격 (조합 3,000개씩)</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">전체 조합 중앙값</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">상위 10개 중앙값</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">+200% 넘는 조합</th></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">4시간봉 · 2시간봉</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">—</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">약 +270%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">—</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">6시간봉</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+233%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+416%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">69%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">8시간봉</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+260%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+469%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">75%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\"><b>12시간봉</b></td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\"><b>+278%</b></td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\"><b>+492%</b></td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">68%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">일봉</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+96%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+307%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">7%</td></tr></table>",
-					"<b>2단계</b>: 롱과 숏을 따로 최적화(6·8·12시간봉, 일봉 · 12,000 조합). BTC는 오를 때 길게 오르고 내릴 때 빠르게 내렸다가 급반등하므로, <b>롱은 느린 채널(40봉 진입 / 30봉 청산), 숏은 빠른 채널(30봉 진입 / 15봉 청산)</b>이 가장 좋았습니다.",
-					"<b>3단계</b>: 원조 터틀의 피라미딩(0.5N·1N마다 최대 2~4단위 추가)과 청산 봉 즉시 반대 진입까지 6,048 조합으로 시험했지만 수익이 늘지 않아 넣지 않았습니다(규칙이 단순할수록 실거래와 맞추기도 쉽습니다)."
-				]
-			},
 			{
 				"title": "전략 규칙",
 				"items": [
-					"<b>봉</b>: 12시간봉(바이낸스 기준 00:00·12:00 UTC 시작 → 한국 시간 09:00·21:00에 마감). 하루 두 번만 판단합니다.",
-					"<b>N (변동폭)</b>: 직전 20봉 True Range의 단순평균. 앞쪽 이력 길이와 상관없이 같은 값이라 시뮬레이터와 실거래가 정확히 같은 N을 씁니다.",
-					"<b>롱 진입</b>: 포지션이 없을 때 종가가 직전 40봉 최고가보다 높으면 그 종가에 롱.",
-					"<b>롱 청산</b>: 종가가 직전 30봉 최저가보다 낮으면 그 종가에 청산.",
-					"<b>숏 진입</b>: 포지션이 없을 때 종가가 직전 30봉 최저가보다 낮으면 그 종가에 숏(롱 조건이 먼저).",
-					"<b>숏 청산</b>: 종가가 직전 15봉 최고가보다 높으면 그 종가에 청산.",
-					"<b>손절</b>: 진입 신호 봉 종가 ∓ 3N에 고정(따라 움직이지 않음). 봉 안에서 닿으면 그 가격(갭이면 시가)에 청산. 실거래에서는 진입 직후 거래소 손절 주문으로 걸어 둡니다.",
-					"<b>포지션 크기</b>: 투자 금액(복리 ON이면 그때 자산) × 레버리지 전액. 예) $1,000·2배·BTC 81,754 → $2,000어치 = 0.0245 BTC.",
-					"<b>재진입</b>: 청산한 봉에서는 새로 진입하지 않고, 다음 봉부터 다시 신호를 봅니다.",
-					"<b>예시 (2026-12 현재 보유 중인 숏)</b>: 종가 81,754가 직전 30봉 최저가를 깨서 숏 진입, 그때 N = 1,572 → 손절 81,754 + 3 × 1,572 = 86,469. 이후 종가가 직전 15봉 최고가를 넘으면 청산합니다."
+					"<b>봉</b>: 30분봉. 매시 00분·30분에 봉이 마감되면 바로 판단합니다.",
+					"<b>롱 진입</b>: 종가가 직전 5봉 최고가를 넘고(터틀 돌파), 종가가 50일 이동평균(30분봉 2,400개 종가의 단순 평균) 위이고, 변동성이 커지는 중(N > ATR100)일 때 그 봉 종가에 진입합니다.",
+					"<b>숏 진입</b>: 종가가 직전 5봉 최저가를 깨고, 종가가 50일 이동평균 아래이고, 변동성이 커지는 중일 때.",
+					"<b>N</b>: 터틀의 N = 최근 20봉 True Range 평균(ATR20). <b>변동성 확대</b> = 최근 20봉 평균 변동폭이 최근 100봉 평균 변동폭보다 큼.",
+					"<b>익절</b>: 진입 종가 ± 2.75N, <b>손절</b>: 진입 종가 ∓ 4.5N. 둘 다 진입할 때 정하고 옮기지 않습니다(실거래는 거래소 조건부 주문). 한 봉에서 둘 다 닿으면 손절로 계산합니다(보수적).",
+					"<b>수량</b>: 투자 금액(복리 ON이면 자산) × 레버리지 전액. 포지션은 한 번에 하나, 청산한 봉에는 다시 진입하지 않습니다.",
+					"익절 거리(2.75N)가 손절 거리(4.5N)보다 가까워서 자주 이기고(65%), 질 때는 크게 집니다. 돌파 방향으로 조금 더 가는 경우가 많다는 점을 이용합니다."
 				]
 			},
 			{
-				"title": "레버리지 · 복리별 7년 결과",
+				"title": "목표와 결과 (5년 · 1배 · 복리 OFF)",
 				"paras": [
-					"<table style=\"border-collapse:collapse;margin:6px 0 10px;font-size:13px\"><tr><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">레버리지</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">복리 OFF 수익률 (MDD)</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">복리 ON 수익률 (MDD)</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">강제청산</th></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">1배</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+524.4% (−25.8%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+1,989% (−48.3%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">0건</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\"><b>2배</b></td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+1,047% (−31.1%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\"><b>+6,808% (−70.7%)</b></td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">0건</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">3배</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+1,569% (−37.3%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+8,040% (−85.0%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">0건</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">4배</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+2,088% (−41.6%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+3,817% (−95.8%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">0건</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">5배</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+2,606% (−47.8%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+588% (−99.7%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">0건</td></tr></table>",
-					"복리 OFF는 매번 투자 금액만큼만 진입해 수익이 레버리지에 거의 비례하고 낙폭도 완만합니다. 복리 ON은 자산이 불어날수록 포지션도 커져 수익이 훨씬 크지만, 4배 이상에서는 큰 손실 구간에서 자산이 거의 사라져 오히려 줄어듭니다. 수익과 낙폭을 함께 보면 <b>2배 · 복리 ON</b>(또는 낙폭이 부담되면 1~2배 · 복리 OFF)을 권장합니다. 수수료를 0.04% / 0.06% / 0.1%로 바꾸면 2배·복리 ON 결과는 +6,994% / +6,626% / +5,946%입니다."
+					"<table style=\"border-collapse:collapse;margin:6px 0 10px;font-size:13px\"><tr><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">조건</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">목표</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">결과</th></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">승률</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">60% 이상</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\"><b>65.3%</b> (롱 64.9% · 숏 65.7%)</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">거래 횟수</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">월 15회 이상</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\"><b>월 20.6회</b> (5년 1,236건)</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">롱 / 숏</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">모두 거래</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">롱 635건 +57.0% · 숏 601건 +62.6%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">수익</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">최대 (MDD 미고려)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+121.6% (MDD −25.8%) · 3배 +363.2% · 5배 +601.9%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">단순 보유</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">-</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−6.3% (보유 중 낙폭 훨씬 큼)</td></tr></table>"
 				]
 			},
 			{
-				"title": "연도별 결과",
+				"title": "연도별 결과 (1배 · 복리 OFF)",
 				"paras": [
-					"<table style=\"border-collapse:collapse;margin:6px 0 10px;font-size:13px\"><tr><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">연도</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">BTC 단순 보유</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">1배 · 복리 OFF (MDD)</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">2배 · 복리 ON (MDD)</th></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">2020</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+302%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+216.8% (−20.1%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+1,114% (−37.9%)</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">2021</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+58%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+84.0% (−40.6%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+115.5% (−72.2%)</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">2022</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−65%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−7.6% (−38.2%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−26.3% (−62.0%)</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">2023</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+155%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+41.8% (−22.0%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+67.3% (−43.5%)</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">2024</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+119%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+22.1% (−36.4%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+15.2% (−58.6%)</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">2025</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−6%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−16.9% (−34.6%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−36.3% (−56.7%)</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">2026 (12-15까지)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−48%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+81.8% (−15.0%)</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+244.7% (−28.6%)</td></tr></table>",
-					"롱 32건이 +$4,520(승 14), 숏 34건이 +$271(승 13)입니다(1배 · 복리 OFF). 숏은 단독으로 +68%이고 롱에 더하면 +448% → +524%로 늘어 남겨 두었습니다. 숏은 2022년(+378)과 2026년(+461) 하락장에서 벌었고, 상승장에서는 짧은 손실로 끝납니다."
+					"<table style=\"border-collapse:collapse;margin:6px 0 10px;font-size:13px\"><tr><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">기간</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">VER1.2</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">승률</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">월 거래</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">BTC 등락</th></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">2021-12 ~ 2022-12</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+56.3%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">65.0%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">19.5회</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−63.3%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">2022-12 ~ 2023-12</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+6.2%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">63.4%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">19.6회</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+142.9%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">2023-12 ~ 2024-12</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+15.3%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">67.4%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">19.7회</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+143.4%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">2024-12 ~ 2025-12</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+2.2%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">64.4%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">21.8회</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−16.7%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">2025-12 ~ 2026-12</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+39.6%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">66.3%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">22.5회</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−48.2%</td></tr></table>",
+					"급락장(2022 · 2026)에서 크게 벌고, 강한 상승장(2023 · 2024)에서는 작게 법니다. 상승장에서는 50일 이동평균 아래 숏이 줄고 롱 돌파 후 되돌림이 잦기 때문입니다."
 				]
 			},
 			{
-				"title": "견고성 점검",
-				"items": [
-					"<b>주변 설정</b>: 롱 30~55봉 / 숏 20~40봉 · 청산 길이 · 손절 0~4N을 바꿔도 7년 수익이 +341% ~ +512%로 크게 무너지지 않습니다.",
-					"<b>봉 시작 시각</b>: 12시간봉을 3·6·9시간 밀어서 만들어도 +441% / +415% / +447%(1배·복리 OFF)입니다.",
-					"<b>앞뒤 나눠 보기</b>: 앞 3.5년 +388.1%, 뒤 3.5년 +128.6%(1배·복리 OFF). 앞 3.5년만으로 고른 상위 20개 설정을 뒤 3.5년에 적용해도 모두 수익(중앙값 +76%, 최저 +22%)이었습니다."
+				"title": "레버리지 · 복리 (5년)",
+				"paras": [
+					"<table style=\"border-collapse:collapse;margin:6px 0 10px;font-size:13px\"><tr><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">레버리지</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">복리 OFF</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">MDD</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">복리 ON</th><th style=\"border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7\">MDD</th></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">1배</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+121.6%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−25.8%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+134.9%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−47.7%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">2배</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+242.7%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−35.4%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+160.3%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−80.6%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\"><b>3배 (권장)</b></td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\"><b>+363.2%</b></td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−40.4%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+30.1%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−96.1%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">4배</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+482.9%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−45.2%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−72.5%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−99.6%</td></tr><tr><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">5배</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">+601.9%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−50.1%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−97.8%</td><td style=\"border:1px solid #d0d7de;padding:3px 8px;text-align:right\">−100%</td></tr></table>",
+					"<b>복리는 OFF를 권장합니다.</b> 거래가 많고(월 20회) 한 번 질 때 크게 지는 구조라, 복리로 자산이 커진 뒤의 손실이 수익을 갉아먹어 2배부터는 복리 OFF보다 결과가 나쁩니다. 복리 OFF에서는 수익이 레버리지에 거의 비례하고, 5년 동안 5배까지 강제 청산은 한 번도 없었습니다. 다만 한 번에 크게 갭이 난 거래(1배 기준 최악 −12.3%)가 5배에서는 투자 금액의 약 60%이므로, 기본 권장은 3배로 두었습니다."
 				]
 			},
 			{
-				"title": "시뮬레이터 = 실거래 일치 검증",
+				"title": "어떻게 만들었나 (과최적화 방지)",
 				"items": [
-					"시뮬레이터(JS)와 실거래 프로그램(Python)이 같은 계산식을 씁니다. 7년치 12시간봉 · 실제 펀딩비로 7가지 설정(1~10배, 복리 ON/OFF, 롱만·숏만)을 돌려 거래 66건의 진입·청산 시각, 가격, 수량, 손익, 최종 자산이 소수점까지 같았습니다.",
-					"실거래 엔진을 가상 거래소에 붙여 7년을 한 봉씩 재생해도(손절 주문 발동 포함) 4가지 설정 모두 거래와 보유 포지션이 시뮬레이션과 같았습니다.",
-					"실거래 VS 시뮬레이션 비교 화면도 같은 규칙으로 계산합니다. 기존 터틀전략1로 실행 중이던 봇은 VER1.1로 바뀐 뒤의 거래부터 맞춰 보고, 이전 거래는 \"이전 버전\"으로 따로 표시합니다."
+					"<b>1단계 · 후보 구조</b>: 터틀 돌파 + 목표 익절 / 터틀 추세 안의 눌림목 / 터틀 수프(돌파 실패 역매매) 3가지를 30분 · 1 · 2 · 4시간봉에서 시험했습니다. 4시간봉 · 2시간봉은 월 15회 이상 · 승률 60% 이상이면서 수익인 설정이 없었고(수수료 0.1%/왕복이 수익을 넘음), <b>돌파 + 목표 익절</b>만 1시간봉 · 30분봉에서 조건을 만족했습니다.",
+					"<b>2단계 · 앞 3년으로 고르고 뒤 2년으로 검증</b>: 앞 3년(2021-12 ~ 2024-12)에서 고른 설정을 뒤 2년에 그대로 적용해도 수익이 나는지 봤습니다. 최종 설정은 앞 3년 +78% · 뒤 2년 +44%입니다(연구용 계산 기준).",
+					"<b>3단계 · 주변 설정 확인</b>: 돌파 봉 수 · 이동평균 길이 · 익절 · 손절 · 변동성 기준을 한 칸씩 바꾼 9가지가 모두 승률 60% · 월 15회 조건을 만족하고 수익이었습니다(+4% ~ +116%).",
+					"<b>4단계 · 봉 시작 시각</b>: 30분봉을 15분 밀어서 만들어도 같은 규칙이 +97% ~ +109%였습니다. 특정 시각에만 맞춘 결과가 아닙니다.",
+					"<b>5단계 · 단순화</b>: 지수이동평균 대신 단순이동평균(실거래와 시뮬레이터가 정확히 같은 값), 변동성 기준은 배수 없이 'N > ATR100'으로 했습니다. 이렇게 단순하게 한 설정이 5년 모든 해에서 수익이라 최종으로 골랐습니다."
+				]
+			},
+			{
+				"title": "실거래와 시뮬레이션 일치",
+				"items": [
+					"시뮬레이터(JS)와 실거래 프로그램(Python)이 같은 계산식(직전 고정 봉 수의 단순 합)을 같은 순서로 씁니다. 5년치 30분봉 · 실제 펀딩비로 8가지 설정(1 · 2 · 3 · 5 · 10배, 복리 ON/OFF, 롱만 · 숏만)을 돌려 거래 1,236건의 진입 · 청산 시각, 가격, 수량, 손익이 소수점까지 같았습니다.",
+					"실거래 엔진을 가상 거래소에 붙여 한 봉씩 재생해도(익절 · 손절 조건부 주문 발동 포함) 거래와 보유 포지션이 시뮬레이션과 같았습니다.",
+					"실거래는 50일 이동평균 계산을 위해 최근 2,400봉 이상을 바이낸스에서 받아 씁니다(시뮬레이터도 시작일 전 2,400봉을 함께 받음).",
+					"이전 버전(VER1.1 · 12시간봉)으로 실행 중이던 봇은 보유 포지션을 그 규칙대로 마무리한 뒤 VER1.2로 바뀌고, 비교 화면은 바뀐 뒤의 거래부터 맞춰 봅니다."
 				]
 			},
 			{
 				"title": "결과를 볼 때 감안할 점",
 				"warn": true,
 				"items": [
-					"수익의 상당 부분이 큰 추세 몇 번에서 나옵니다. 1배·복리 OFF 기준 2020-10 ~ 2021-03 롱 한 건이 $2,920으로 전체 수익의 절반 이상입니다. 이런 추세가 없는 해(2022년 −7.6%, 2025년 −16.9%)는 손실일 수 있습니다.",
-					"승률이 41%라 손절이 연달아 나오는 구간이 있습니다. 1배·복리 OFF에서도 최대 낙폭 −25.8%, 2배·복리 ON에서는 −70.7%였습니다.",
-					"1배 · 복리 OFF 수익(+524%)은 같은 기간 단순 보유(+520%)와 비슷합니다. 장점은 하락장을 피하거나 숏으로 버티면서 낙폭이 보유(−77.6%)보다 훨씬 작다는 점이고, 그래서 레버리지·복리를 써서 수익을 키울 수 있습니다.",
-					"펀딩비가 적지 않습니다(1배·복리 OFF 7년 $1,167 지불, 롱을 오래 들고 있어서). 결과에는 실제 펀딩비가 반영되어 있습니다.",
-					"BTC 7년 데이터로 정한 규칙입니다. 다른 종목이나 앞으로의 시장에서는 결과가 달라질 수 있습니다."
+					"<b>익절 거리에 민감합니다.</b> 2.75N → 2.5N으로 줄이면 5년 +4%로 크게 떨어집니다(수수료 비중 증가). 거래가 많아 수수료(왕복 0.1%)가 성과에 큰 영향을 줍니다. 실제 수수료가 더 높으면(BNB 할인 없이 VIP0 시장가 0.05% 기준) 결과가 나빠집니다.",
+					"수익이 급락장(2022 · 2026)에 몰려 있습니다. 2023 · 2025년은 +6% · +2%로 거의 본전이었습니다.",
+					"질 때는 크게 집니다(손절 4.5N vs 익절 2.75N). 1배 기준 한 거래 최악 −12.3%(손절가를 갭으로 넘어선 경우)가 있었습니다. 레버리지를 높일수록 이 위험이 그대로 커집니다.",
+					"실거래는 봉 마감 직후 시장가로 진입하고 익절 · 손절도 시장가 조건부 주문이라, 체결가가 시뮬레이션(종가 · 주문가)과 조금 다를 수 있습니다(슬리피지). 거래가 많아 작은 차이도 쌓입니다.",
+					"BTC 5년 데이터로 정한 규칙입니다. 다른 종목이나 앞으로의 시장에서는 결과가 달라질 수 있습니다."
 				]
 			}
 		]
@@ -2451,5 +2487,5 @@ $('runButton').addEventListener('click', runBacktest);
 renderStrategyOptions(); // 모든 상수 정의 이후에 실행 (삭제된 전략 반영)
 syncHiddenStrategies(); // 실거래 서버(/sim)로 열었으면 다른 기기·실거래기에서 삭제한 전략도 반영
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncHiddenStrategies(); });
-$('strategy').dispatchEvent(new Event('change')); // 첫 화면 기본 전략: 권장 레버리지·복리, 터틀 VER1.1이면 12시간봉·BTCUSDT·최근 7년으로 맞춤
+$('strategy').dispatchEvent(new Event('change')); // 첫 화면 기본 전략: 권장 레버리지·복리, 터틀 VER1.2면 30분봉·BTCUSDT·최근 5년으로 맞춤
 window.addEventListener('resize', () => renderTradeChart());

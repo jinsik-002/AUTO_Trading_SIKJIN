@@ -20,7 +20,7 @@
 				<div class="strategy-field-head"><label for="strategy">거래 전략</label><button id="strategyInfo" type="button" class="guide-link" title="선택한 전략의 규칙·설계 이유·검증 결과·주의점 보기" aria-haspopup="dialog">ⓘ 전략 소개</button></div>
 				<div class="strategy-row">
 				<select id="strategy">
-					<option value="turtle">터틀전략 1_VER1.1 (BTC 12시간봉 · 롱·숏 돌파)</option>
+					<option value="turtle">터틀전략 1_VER1.2 (BTC) (30분봉 · 롱·숏 돌파 · 목표 익절)</option>
 					<option value="turtle2">터틀전략2 (터틀1 개선 · 승률 50%↑ 목표)</option>
 					<option value="ma">이동평균 골든크로스</option>
 					<option value="turtleSupplement2">터틀전략 - 보완2</option>
@@ -39,7 +39,7 @@
 			<label>시작일<input id="startDate" type="date" /></label>
 			<label>종료일<input id="endDate" type="date" /></label>
 			<label>봉 간격
-				<select id="interval"><option value="1h">1시간봉</option><option value="4h">4시간봉</option><option value="12h">12시간봉</option><option value="1d">일봉</option></select>
+				<select id="interval"><option value="30m">30분봉</option><option value="1h">1시간봉</option><option value="4h">4시간봉</option><option value="12h">12시간봉</option><option value="1d">일봉</option></select>
 			</label>
 			<label>투자 금액 ($)<input id="capital" type="number" value="100" min="10" step="10" title="알트코인 급등락 전략은 종목당 증거금 = 이 금액 ÷ 최대 동시 보유 종목 수" /></label>
 			<label>수수료 (1회 기준 %)<input id="commission" type="number" value="0.05" min="0" max="100" step="0.01" /></label>
