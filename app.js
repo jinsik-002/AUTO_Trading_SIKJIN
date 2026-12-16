@@ -12,6 +12,7 @@ let latestChart = null;
 const RECOMMENDED = {
 	turtle: { leverage: 3, compound: false, why: '5년 연구: 3배·복리 OFF +363% (MDD −40%) · 이 전략은 복리 ON이면 수익이 줄어듦' },
 	altTrend: { leverage: 2, compound: false, why: '1년 연구: 2배 권장 · 2배·복리 OFF +454% (MDD −21%)' },
+	altTrend11: { leverage: 1, compound: false, why: '3년 연구: 1배·복리 OFF +1,038% (실제 펀딩비, MDD −23%) · 2배 이상은 시작 시점이 나쁘면 강제청산 위험' },
 	ai1: { leverage: 1, compound: true, why: '연구 기준 1배 · 복리 ON' },
 	ai2: { leverage: 1, compound: true, why: '1배 권장(2배부터 강제청산 위험) · 복리 ON' },
 	ai2k: { leverage: 1, compound: true, why: '1배 권장 · 복리 ON' },
@@ -28,23 +29,25 @@ function applyRecommended(strategy) {
 // ---- 알트코인 급등락 전략: 종목 입력 대신 최대 동시 보유 종목 수 (기본 5) ----
 const ALT_SLOT_DEFAULT = 5;
 $('altSlots').innerHTML = Array.from({ length: 20 }, (_, i) => i + 1).map(n => `<option value="${n}"${n === ALT_SLOT_DEFAULT ? ' selected' : ''}>${n}종목${n === ALT_SLOT_DEFAULT ? ' (기본)' : ''}</option>`).join('');
+const ALT_SLOT_DEFAULT11 = 10; // V1.1: 최대 10종목 기준으로 연구
 function toggleAltFields(strategy) {
-	const alt = strategy === 'altTrend';
+	const alt = isAltStrategy(strategy);
 	$('symbolField').hidden = alt;
 	$('altSlotsField').hidden = !alt;
+	if (alt) $('altSlots').value = String(strategy === 'altTrend11' ? ALT_SLOT_DEFAULT11 : ALT_SLOT_DEFAULT);
 }
 $('strategy').addEventListener('change', () => {
 	const strategy = $('strategy').value;
 	applyRecommended(strategy); toggleAltFields(strategy);
-	const hourlyOnly = strategy === 'turtle3' || strategy === 'ai1' || strategy === 'ai2' || strategy === 'ai2k' || strategy === 'altTrend';
+	const hourlyOnly = strategy === 'turtle3' || strategy === 'ai1' || strategy === 'ai2' || strategy === 'ai2k' || isAltStrategy(strategy);
 	$('interval').disabled = hourlyOnly || strategy === 'turtle';
 	if (hourlyOnly) $('interval').value = '1h';
 	if (strategy === 'turtle') { $('interval').value = TURTLE12_PARAMS.interval; $('symbol').value = TURTLE12_SYMBOL; } // 터틀 VER1.2: BTC 30분봉 기준 (종목은 바꿀 수 있음)
-	$('symbol').disabled = strategy === 'altTrend'; // 다종목 전략: 거래량 상위 알트를 자동 선택
+	$('symbol').disabled = isAltStrategy(strategy); // 다종목 전략: 거래량 상위 알트를 자동 선택
 	if (strategy === 'ai1') $('symbol').value = AI1_SYMBOL; // 선택 시 SOXLB 로 맞춤 (이후 직접 변경 가능)
 	if (strategy === 'ai2') $('symbol').value = AI2_SYMBOL;
 	if (strategy === 'ai2k') $('symbol').value = AI2K_SYMBOL;
-	if (!['turtle', 'aiHighWin', 'turtle2', 'turtle3', 'turtleSupplement1', 'turtleSupplement2', 'ai1', 'ai2', 'ai2k', 'altTrend'].includes(strategy)) return;
+	if (!['turtle', 'aiHighWin', 'turtle2', 'turtle3', 'turtleSupplement1', 'turtleSupplement2', 'ai1', 'ai2', 'ai2k', 'altTrend', 'altTrend11'].includes(strategy)) return;
 	const end = new Date();
 	const start = new Date(end);
 	start.setFullYear(start.getFullYear() - (strategy === 'turtle' ? 5 : 1)); // 터틀 VER1.2 는 최적화한 5년 구간
@@ -887,14 +890,22 @@ function runTrend(rows, commissionRate, compound, directions, params, endIndex =
  * · 최대 hold봉 보유 후 청산 · 동시 보유 최대 5종목 · 신호가 많으면 급등/급락 폭이 큰 종목 우선.
  */
 const ALT_EXCLUDED_BASES = new Set(['BTC','ETH','BNB','SOL','XRP','TRX','USDC','FDUSD','BUSD','TUSD','USDP','DAI','USDE','USD1','RLUSD','XAU','XAG','PAXG','XAUT','EUR','GBP','BFUSD','XPT','XPD']);
-const ALT_CAPITAL = 1000, ALT_TOP = 50, ALT_WARMUP_DAYS = 30, ALT_DAILY_RANK = 80, ALT_PRE_DAYS = 8, ALT_POST_DAYS = 4;
+const ALT_CAPITAL = 1000, ALT_TOP = 50, ALT_WARMUP_DAYS = 30, ALT_DAILY_RANK = 80, ALT_PRE_DAYS = 8, ALT_POST_DAYS = 4, ALT_POST_DAYS11 = 9; // V1.1 롱은 최대 168시간 보유 → 순위권 이탈 뒤에도 9일치 1시간봉
 // 2세대 규칙 (TEST_2_REAL/alt2.py 와 같은 값 — 바꾸면 양쪽을 함께 바꿀 것)
 const ALT2 = { top: 50, slots: 20, minAgeH: 168, cool: 24, atrN: 14, volBars: 24, maintenance: .005 };
 const ALT_FAMILIES = [
 	{ key: 'B', label: '급락 후 반등 돌파', d: 1, L: 24, X: 20, brk: 6, stop: 5, tgt: .75, mode: 'retrace', hold: 72 },
 	{ key: 'M', label: '급등 추세 연장', d: 1, L: 48, X: 30, brk: 48, stop: 10, tgt: 1, mode: 'extend', hold: 72 },
 ];
-const ALT_FAMILY = Object.fromEntries(ALT_FAMILIES.map(f => [f.key, f]));
+// V1.1 (TEST_2_REAL/alt2.py FAMILIES11 · REGIME11 · regime_at · target_atr · lock_stop 와 같은 값 · 같은 계산 순서)
+// 국면: 신호 봉의 BTCUSDT 선물 1시간봉 종가 > 최근 480봉(20일) 단순 평균 → 롱 신호만 / 아니면 숏 신호만
+const ALT_FAMILIES11 = [
+	{ key: 'U', sig: 'M', label: '급등 추세 연장', d: 1, L: 48, X: 30, brk: 6, stop: 3, be: 1.5, lock: .3, tgtAtr: 0, hold: 168 },
+	{ key: 'D', sig: 'D', label: '급락 추세 연장', d: -1, L: 48, X: 10, brk: 6, stop: 4, be: 1.5, lock: .3, tgtAtr: 3, hold: 72 },
+];
+const ALT_REGIME11 = { symbol: 'BTCUSDT', sma: 480 };
+const ALT_FAMILY = Object.fromEntries([...ALT_FAMILIES, ...ALT_FAMILIES11].map(f => [f.key, f]));
+function isAltStrategy(strategy) { return strategy === 'altTrend' || strategy === 'altTrend11'; } // 알트 다종목 전략 (V1.0 · V1.1)
 const altCache = new Map();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const altWeightLog = [], altFundingLog = [];
@@ -970,7 +981,7 @@ function isEligibleAlt(info) {
 // 매시간 순위에 들 수 있는 종목·구간만 1시간봉을 받는다: 날짜별 일봉 거래대금 상위 ALT_DAILY_RANK 위 안에 든 날의
 // 앞 ALT_PRE_DAYS일(지표 준비) ~ 뒤 ALT_POST_DAYS일(최대 보유 시간) 구간. 전 종목 1년치를 받는 것과 결과가 같고 요청량은 약 40%.
 // (오늘 거래량 순위로 고르면 과거 시점에는 알 수 없는 정보가 섞이므로 날짜별 순위를 사용)
-async function loadAltUniverse(startMs, endMs, progress) {
+async function loadAltUniverse(startMs, endMs, progress, postDays = ALT_POST_DAYS) {
 	const warmStart = startMs - ALT_WARMUP_DAYS * DAY;
 	progress('선물 종목 목록 수집 중');
 	const info = await fapiJson('/fapi/v1/exchangeInfo', {}, 1);
@@ -984,7 +995,7 @@ async function loadAltUniverse(startMs, endMs, progress) {
 	const windows = eligible.map(() => new Uint8Array(dayCount));
 	volumes.forEach((list, j) => {
 		list.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
-		for (const [, index] of list.slice(0, ALT_DAILY_RANK)) windows[index].fill(1, Math.max(0, j - ALT_PRE_DAYS), Math.min(dayCount, j + ALT_POST_DAYS + 1));
+		for (const [, index] of list.slice(0, ALT_DAILY_RANK)) windows[index].fill(1, Math.max(0, j - ALT_PRE_DAYS), Math.min(dayCount, j + postDays + 1));
 	});
 	const symbols = [], runs = [];
 	eligible.forEach((symbol, index) => {
@@ -1057,11 +1068,19 @@ function altSignalAt(fam, h, l, c, t) { // 봉 t 종가 기준 [신호 강도 %,
 	if (t - Math.max(L, brk) < 0) return null;
 	const base = c[t - L], close = c[t];
 	if (!(altNz(base) && altNz(close)) || base <= 0) return null;
+	const kind = fam.sig ?? fam.key;
+	if (kind === 'D') { // V1.1 급락 추세 연장 (숏): 종가 < 직전 brk봉 최저가
+		let priorLow = Infinity;
+		for (let k = t - brk; k < t; k++) { if (!altNz(l[k])) return null; priorLow = Math.min(priorLow, l[k]); }
+		if (!(close < priorLow)) return null;
+		const drop = (1 - close / base) * 100;
+		return drop >= fam.X ? [drop, base] : null;
+	}
 	let prior = -Infinity;
 	for (let k = t - brk; k < t; k++) { if (!altNz(h[k])) return null; prior = Math.max(prior, h[k]); }
 	if (!(close > prior)) return null;
 	let mag;
-	if (fam.key === 'B') {
+	if (kind === 'B') {
 		let low = Infinity;
 		for (let k = t - L + 1; k <= t; k++) { if (!altNz(l[k])) return null; low = Math.min(low, l[k]); }
 		mag = (1 - low / base) * 100;
@@ -1076,8 +1095,30 @@ function altTargetPrice(fam, entry, base, d) {
 	const t = entry + d * fam.tgt * mv;
 	return t > 0 ? t : null;
 }
+function altRegimeAt(btc, t, n = ALT_REGIME11.sma) { // V1.1 국면: 1 롱 / -1 숏 / null (BTC 빈 봉 → 진입 없음)
+	if (!btc || t - n + 1 < 0) return null;
+	let total = 0;
+	for (let k = t - n + 1; k <= t; k++) { const x = btc[k]; if (!altNz(x)) return null; total += x; }
+	return btc[t] > total / n ? 1 : -1;
+}
+function altTargetAtr(fam, entry, atr, d) {
+	if (!fam.tgtAtr || !altNz(atr)) return null;
+	const x = entry + d * fam.tgtAtr * atr;
+	return x > 0 ? x : null;
+}
+function altLockStop(Q, fam, h, l) { // V1.1 봉 마감: 진입 후 최고가(숏은 최저가)가 진입가 ± be×ATR 에 닿았으면 손절을 진입가 ± lock×ATR 로 (한 번만)
+	const d = Q.d, a = Q.a;
+	if (!(fam.be && altNz(a) && a > 0)) return null;
+	if (d > 0) { if (altNz(h) && h > Q.ext) Q.ext = h; }
+	else if (altNz(l) && l < Q.ext) Q.ext = l;
+	if (Q.armed || d * (Q.ext - Q.e) < fam.be * a) return null;
+	Q.armed = true;
+	const ns = Q.e + d * fam.lock * a;
+	if (Q.stop == null || d * (ns - Q.stop) > 0) { Q.stop = ns; return ns; }
+	return null;
+}
 const altLiqPrice = (entry, d, lev) => lev <= 1 ? null : d > 0 ? entry * (1 - 1 / lev) / (1 - ALT2.maintenance) : entry * (1 + 1 / lev) / (1 + ALT2.maintenance);
-function altStates(P, t) { // 봉 t 의 감시 대상(거래대금 1~50위 · 상장 168시간 이상)과 신호
+function altStates(P, t, fams = ALT_FAMILIES, sides = null) { // 봉 t 의 감시 대상(거래대금 1~50위 · 상장 168시간 이상)과 신호 (sides: V1.1 볼 방향)
 	const { data, symbols, times, onboard } = P, live = [];
 	for (let s = 0; s < data.length; s++) if (altNz(data[s].c[t])) live.push([data[s].prefix[t + 1] - data[s].prefix[Math.max(0, t + 1 - ALT2.volBars)], symbols[s], s]);
 	live.sort((a, b) => b[0] - a[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
@@ -1086,13 +1127,13 @@ function altStates(P, t) { // 봉 t 의 감시 대상(거래대금 1~50위 · �
 		const [, sym, s] = live[i], ob = onboard.get(sym);
 		if (ob == null || times[t] - ob < ALT2.minAgeH * HOUR) continue;
 		const { h, l, c } = data[s], signals = [];
-		for (const fam of ALT_FAMILIES) { const x = altSignalAt(fam, h, l, c, t); if (x) signals.push([x[0], x[1], fam.key]); }
+		for (const fam of fams) { if (sides && !sides.has(fam.d)) continue; const x = altSignalAt(fam, h, l, c, t); if (x) signals.push([x[0], x[1], fam.key]); }
 		out.push({ s, sym, rank: i + 1, atr: altAtrAt(h, l, c, t), signals });
 	}
 	return out;
 }
-function altCandidates(states) { // 신호 강도 큰 순 → 같으면 종목명 역순 → B 먼저
-	const order = Object.fromEntries(ALT_FAMILIES.map((f, i) => [f.key, i])), out = [];
+function altCandidates(states, fams = ALT_FAMILIES) { // 신호 강도 큰 순 → 같으면 종목명 역순 → 목록 앞 신호 먼저
+	const order = Object.fromEntries(fams.map((f, i) => [f.key, i])), out = [];
 	for (const x of states) for (const [mag, base, k] of x.signals) out.push({ mag, sym: x.sym, s: x.s, k, base, atr: x.atr });
 	out.sort((a, b) => b.mag - a.mag || (a.sym < b.sym ? 1 : a.sym > b.sym ? -1 : 0) || order[a.k] - order[b.k]);
 	return out;
@@ -1100,8 +1141,10 @@ function altCandidates(states) { // 신호 강도 큰 순 → 같으면 종목�
 // 레버리지 L배: 종목당 증거금 = (복리 ON: 평가 자산 / OFF: 투자 금액) / 최대 종목 수(slots) (격리 마진), 포지션 = 증거금 × L. P.filters 가 있으면 거래소 수량 단위로 내림.
 // 새 진입은 사용 가능 잔고(지갑 잔고 - 사용 중 증거금) 안에서만. 청산가(유지증거금 0.5%)가 손절보다 가까우면 먼저 강제청산.
 // 평가 자산이 0 이하가 되면 전 포지션 정리 후 거래 중단.
-function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compound = false, slots = ALT2.slots) {
+function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compound = false, slots = ALT2.slots, version = 'v10', directions = null) {
 	const { data, symbols, times } = P, lev = leverage, cool = ALT2.cool;
+	const v11 = version === 'v11', fams = v11 ? ALT_FAMILIES11 : ALT_FAMILIES;
+	const allowed = new Set([[1, 'long'], [-1, 'short']].filter(([, k]) => !directions || directions[k] !== false).map(([x]) => x));
 	let cash = capital, pending = [], pos = [], fundingTotal = 0, halted = false, liquidations = 0;
 	const lastExit = new Map(), trades = [], equityCurve = [];
 	const closeTrade = (Q, t, price, reason) => {
@@ -1131,8 +1174,9 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 				cash -= ntl * fee;
 				const dist = fam.stop > 0 && altNz(nAtr) ? fam.stop * nAtr : 0;
 				const stop = dist > 0 ? px - d * dist : null;
-				pos.push({ s, d, k, e: px, q, ntl, stop, stop0: stop, tgt: altTargetPrice(fam, px, base, d), liq: altLiqPrice(px, d, lev), t,
-					pnl: -ntl * fee, fees: ntl * fee, fund: 0, last: px, mag });
+				const tgt = v11 ? altTargetAtr(fam, px, nAtr, d) : altTargetPrice(fam, px, base, d);
+				pos.push({ s, d, k, e: px, q, ntl, stop, stop0: stop, tgt, liq: altLiqPrice(px, d, lev), t,
+					pnl: -ntl * fee, fees: ntl * fee, fund: 0, last: px, mag, a: nAtr, ext: px, armed: false });
 			}
 			pending = [];
 		}
@@ -1148,8 +1192,9 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 				if (hit) { liquidations++; closeTrade(Q, t, lq, `강제 청산 (격리 ${lev}배)`); continue; }
 			}
 			if (st != null) {
-				if (d > 0 && l[t] <= st) { closeTrade(Q, t, Math.min(o[t], st), 'ATR 손절'); continue; }
-				if (d < 0 && h[t] >= st) { closeTrade(Q, t, Math.max(o[t], st), 'ATR 손절'); continue; }
+				const whyStop = Q.armed ? '수익 잠금 청산' : 'ATR 손절';
+				if (d > 0 && l[t] <= st) { closeTrade(Q, t, Math.min(o[t], st), whyStop); continue; }
+				if (d < 0 && h[t] >= st) { closeTrade(Q, t, Math.max(o[t], st), whyStop); continue; }
 			}
 			const tg = Q.tgt;
 			if (tg != null) {
@@ -1158,6 +1203,16 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 			}
 			const hold = ALT_FAMILY[Q.k].hold;
 			if (hold > 0 && t - Q.t + 1 >= hold) { closeTrade(Q, t, c[t], `${hold}시간 보유 청산`); continue; }
+			if (v11) { // 봉 마감: 수익 잠금 (다음 봉부터 적용)
+				const ns = altLockStop(Q, ALT_FAMILY[Q.k], h[t], l[t]);
+				if (ns != null && Q.d * (c[t] - ns) <= 0 && t + 1 < t1) {
+					// 마감가가 이미 새 손절가를 지남 → 실거래는 손절 주문이 거부되어 봉 마감 직후 시장가 청산(= 다음 봉 시가). 다음 봉 진입보다 먼저 자리·증거금을 돌려준다
+					const px1 = altNz(o[t + 1]) ? o[t + 1] : c[t];
+					if (f && f[t + 1]) { const pay = Q.q * px1 * f[t + 1] * Q.d; cash -= pay; Q.pnl -= pay; Q.fund += pay; fundingTotal += pay; }
+					closeTrade(Q, t + 1, px1, '수익 잠금 청산');
+					continue;
+				}
+			}
 			keep.push(Q);
 		}
 		pos = keep;
@@ -1171,7 +1226,10 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 		let free = slots - pos.length;
 		if (free > 0 && t + 1 < t1 && !halted) {
 			const seen = new Set(pos.map(Q => Q.s));
-			for (const x of altCandidates(altStates(P, t))) {
+			let states;
+			if (v11) { const reg = altRegimeAt(P.btc, t); states = altStates(P, t, fams, new Set(reg == null ? [] : [reg].filter(x => allowed.has(x)))); }
+			else states = altStates(P, t);
+			for (const x of altCandidates(states, fams)) {
 				if (free <= 0) break;
 				if (seen.has(x.s) || (cool && t - (lastExit.get(x.s) ?? -1e9) <= cool)) continue;
 				pending.push([x.s, x.k, x.mag, x.atr, x.base]); seen.add(x.s); free--;
@@ -1191,18 +1249,25 @@ function altSetFunding(P, eventsBySymbol) {
 	});
 }
 
-async function runAltBacktest({ start, end, commission, leverage, fundingMode, capital = ALT_CAPITAL, compound = false, slots = ALT_SLOT_DEFAULT }) {
+async function runAltBacktest({ start, end, commission, leverage, fundingMode, capital = ALT_CAPITAL, compound = false, slots = ALT_SLOT_DEFAULT, version = 'v10', directions = null }) {
+	const v11 = version === 'v11';
 	const progress = text => setStatus(text, true);
 	const startMs = Math.floor(start.getTime() / HOUR) * HOUR;
 	const gridEnd = Math.min(Math.floor(end.getTime() / HOUR) * HOUR, Math.floor(Date.now() / HOUR) * HOUR - HOUR); // 마감된 봉까지만
 	if (gridEnd - startMs < 7 * DAY) throw new Error('알트코인 전략은 최소 7일 이상 기간이 필요합니다.');
-	const { symbols, hourly, warmStart, eligibleCount, onboard, filters } = await loadAltUniverse(startMs, gridEnd + HOUR, progress);
+	const { symbols, hourly, warmStart, eligibleCount, onboard, filters } = await loadAltUniverse(startMs, gridEnd + HOUR, progress, v11 ? ALT_POST_DAYS11 : ALT_POST_DAYS);
 	if (!symbols.length) throw new Error('후보 알트코인을 찾지 못했습니다.');
 	progress(`${symbols.length}종목 신호 계산 중`); await sleep(30);
 	const P = altPrepare(symbols, hourly, warmStart, gridEnd, onboard), t0 = Math.round((startMs - warmStart) / HOUR);
 	P.filters = symbols.map(symbol => filters.get(symbol) ?? null);
+	if (v11) { // 국면 판단용 BTCUSDT 선물 1시간봉 (같은 격자 · 빈 봉 NaN)
+		progress('BTC 1시간봉 수집 중 (국면 판단: 20일 이동평균)');
+		const btcRows = await fetchFuturesKlines(ALT_REGIME11.symbol, '1h', warmStart, gridEnd + HOUR);
+		P.btc = new Float64Array(P.T).fill(NaN);
+		for (const row of btcRows) { const t = Math.round((row.time - warmStart) / HOUR); if (t >= 0 && t < P.T) P.btc[t] = row.close; }
+	}
 	const lev = Math.max(1, Number(leverage) || 1);
-	const sim = () => altSimulate(P, t0, P.T, commission, lev, capital, compound, slots);
+	const sim = () => altSimulate(P, t0, P.T, commission, lev, capital, compound, slots, version, directions);
 	let result, fundingLabel = '펀딩비 미반영';
 	if (fundingMode === 'off') result = sim();
 	else if (fundingMode !== 'actual') {
@@ -1253,15 +1318,20 @@ async function runAltBacktest({ start, end, commission, leverage, fundingMode, c
 	}
 	const stats = runStats(result), uniqueSymbols = new Set(result.trades.map(trade => trade.symbol)).size;
 	const famStats = k => { const list = result.trades.filter(trade => trade.fam === k); return { n: list.length, pnl: list.reduce((sum, trade) => sum + trade.pnl, 0), win: list.length ? list.filter(trade => trade.pnl > 0).length / list.length * 100 : 0 }; };
-	const fb = famStats('B'), fm = famStats('M');
+	const fb = famStats(v11 ? 'U' : 'B'), fm = famStats(v11 ? 'D' : 'M');
 	const avgHold = result.trades.length ? result.trades.reduce((sum, trade) => sum + (trade.exitBar - trade.entryBar + 1), 0) / result.trades.length : 0;
 	const money = value => `${value >= 0 ? '+' : '-'}$${Math.abs(value).toFixed(2)}`;
 	const B = ALT_FAMILY.B, M = ALT_FAMILY.M, margin = capital / slots;
-	const rules = `B 급락 후 반등 돌파: ${B.L}시간 전 종가보다 최근 ${B.L}시간 최저가가 −${B.X}% 이상 + 종가가 직전 ${B.brk}봉 최고가 돌파 → 롱, 손절 ${B.stop}×ATR · 급락분 ${B.tgt * 100}% 회복 시 익절 · 최대 ${B.hold}시간` +
+	const U11 = ALT_FAMILY.U, D11 = ALT_FAMILY.D, sideText = !directions || (directions.long && directions.short) ? '롱·숏' : directions.long ? '롱만' : '숏만';
+	const rules11 = `국면: BTCUSDT 1시간봉 종가 > 최근 ${ALT_REGIME11.sma}봉(20일) 평균이면 롱 신호만, 아니면 숏 신호만 (${sideText}) / ` +
+		`롱 ${U11.label}: 종가가 ${U11.L}시간 전보다 +${U11.X}% 이상 + 직전 ${U11.brk}봉 최고가 돌파 → 손절 ${U11.stop}×ATR · 익절 없음 · 최대 ${U11.hold}시간 / ` +
+		`숏 ${D11.label}: 종가가 ${D11.L}시간 전보다 −${D11.X}% 이상 + 직전 ${D11.brk}봉 최저가 이탈 → 손절 ${D11.stop}×ATR · 익절 ${D11.tgtAtr}×ATR · 최대 ${D11.hold}시간 / ` +
+		`수익 잠금: 봉 마감 때 진입 후 최고가(숏은 최저가)가 진입가 ± ${U11.be}×ATR에 닿았으면 손절을 진입가 ± ${U11.lock}×ATR로 올림(다음 봉부터) · 다음 봉 시가 진입 · 신호 강도 큰 순 · 같은 종목 재진입 ${ALT2.cool}시간 대기`;
+	const rules = v11 ? rules11 : `B 급락 후 반등 돌파: ${B.L}시간 전 종가보다 최근 ${B.L}시간 최저가가 −${B.X}% 이상 + 종가가 직전 ${B.brk}봉 최고가 돌파 → 롱, 손절 ${B.stop}×ATR · 급락분 ${B.tgt * 100}% 회복 시 익절 · 최대 ${B.hold}시간` +
 		` / M 급등 추세 연장: 종가가 ${M.L}시간 전 종가보다 +${M.X}% 이상 + 직전 ${M.brk}봉 최고가 돌파(신고가) → 롱, 손절 ${M.stop}×ATR · 상승폭만큼 더 오르면 익절 · 최대 ${M.hold}시간` +
 		` · 다음 봉 시가 진입 · 신호 강도 큰 순 · 같은 종목 재진입 ${ALT2.cool}시간 대기`;
-	const validationText = `알트코인 급등락 추세추종 (2세대 · 롱 전용) · 투자 금액 $${fmtUsd(capital)} · 최대 ${slots}종목 · 종목당 증거금 ${compound ? '평가 자산' : '투자 금액'}/${slots} (시작 $${fmtUsd(margin)} × ${lev}배 = 포지션 $${fmtUsd(margin * lev)}) · 매시간 24시간 거래대금 1~${ALT2.top}위 알트 감시 (선물 ${eligibleCount}종목 중 후보 ${symbols.length}종목). ${rules}. ` +
-		`결과: B ${fb.n}건 ${money(fb.pnl)} (승률 ${fb.win.toFixed(1)}%) · M ${fm.n}건 ${money(fm.pnl)} (승률 ${fm.win.toFixed(1)}%) · 거래 종목 ${uniqueSymbols}개 · 평균 보유 ${avgHold.toFixed(1)}시간 · 강제청산 ${result.liquidations}건${result.halted ? ' · 계좌 자산이 0이 되어 거래 중단' : ''}${result.openAtEnd ? ` · 기간 종료 시 보유 ${result.openAtEnd}건은 종가 청산` : ''}. ` +
+	const validationText = `${v11 ? '알트코인 급등락 추세추종 V1.1 (롱·숏 국면 전환)' : '알트코인 급등락 추세추종 V1.0 (롱 전용)'} · 투자 금액 $${fmtUsd(capital)} · 최대 ${slots}종목 · 종목당 증거금 ${compound ? '평가 자산' : '투자 금액'}/${slots} (시작 $${fmtUsd(margin)} × ${lev}배 = 포지션 $${fmtUsd(margin * lev)}) · 매시간 24시간 거래대금 1~${ALT2.top}위 알트 감시 (선물 ${eligibleCount}종목 중 후보 ${symbols.length}종목). ${rules}. ` +
+		`결과: ${v11 ? '롱' : 'B'} ${fb.n}건 ${money(fb.pnl)} (승률 ${fb.win.toFixed(1)}%) · ${v11 ? '숏' : 'M'} ${fm.n}건 ${money(fm.pnl)} (승률 ${fm.win.toFixed(1)}%) · 거래 종목 ${uniqueSymbols}개 · 평균 보유 ${avgHold.toFixed(1)}시간 · 강제청산 ${result.liquidations}건${result.halted ? ' · 계좌 자산이 0이 되어 거래 중단' : ''}${result.openAtEnd ? ` · 기간 종료 시 보유 ${result.openAtEnd}건은 종가 청산` : ''}. ` +
 		`${fundingLabel} · 펀딩비 순${result.fundingTotal >= 0 ? '지불' : '수령'} ${money(-result.fundingTotal)}. 복리 ${compound ? 'ON' : 'OFF'}. ` +
 		`수량은 실거래처럼 거래소 시장가 수량 단위로 내리고 최소 주문 금액 미만이면 진입하지 않습니다(현재 거래소 규칙 기준). 실거래(SIKJIN Real Trader)도 같은 규칙·같은 계산식이며, 실거래 VS 시뮬레이션 비교 화면에서 거래 단위로 맞춰 볼 수 있습니다. 현재 상장 중인 선물만 받을 수 있어 기간 중 상장폐지된 종목은 빠져 있습니다(생존 편향).`;
 	const rowsBySymbol = new Map();
@@ -1414,16 +1484,17 @@ async function runBacktest() {
 		INITIAL_EQUITY=capital;$('profitLabel').textContent=`$${fmtUsd(capital)} 기준 수익금`;
 		if(!symbol||end<=start)throw new Error('종목과 기간을 확인하세요.');
 		if(!directions.long&&!directions.short)throw new Error('LONG 또는 SHORT 중 하나는 ON으로 선택하세요.');
-		if($('strategy').value==='altTrend'){
+		if(isAltStrategy($('strategy').value)){
+			const altV11=$('strategy').value==='altTrend11';
 			if(interval!=='1h')throw new Error('알트코인 급등락 추세추종 전략은 1시간봉 전용입니다.');
 			if(end<=start)throw new Error('기간을 확인하세요.');
 			const fundingMode=$('funding').value;
 			const slots=Number($('altSlots').value)||ALT_SLOT_DEFAULT;
-			const alt=await runAltBacktest({start,end,commission,leverage,fundingMode,capital,compound,slots});
+			const alt=await runAltBacktest({start,end,commission,leverage,fundingMode,capital,compound,slots,version:altV11?'v11':'v10',directions:altV11?directions:null});
 			statsForResult(alt.result);renderTrades(alt.result.trades);
 			const chartSymbol=alt.result.trades.length?alt.result.trades[alt.result.trades.length-1].symbol:null;
 			if(chartSymbol)loadTradeChart(alt.rowsBySymbol.get(chartSymbol),alt.result.trades,{symbol:chartSymbol,rowsBySymbol:alt.rowsBySymbol});
-			$('periodLabel').textContent=`알트 ${alt.candidates}종목 · 1h · 투자 금액 $${fmtUsd(capital)} · 레버리지 ${leverage}x · 최대 ${slots}종목 · 롱 전용 · 복리 ${compound?'ON':'OFF'}`;
+			$('periodLabel').textContent=`알트 ${alt.candidates}종목 · 1h · 투자 금액 $${fmtUsd(capital)} · 레버리지 ${leverage}x · 최대 ${slots}종목 · ${altV11?(directions.long&&directions.short?'롱·숏 (BTC 20일선 국면)':directions.long?'롱만':'숏만'):'롱 전용'} · 복리 ${compound?'ON':'OFF'}`;
 			$('strategyNote').hidden=false;$('strategyNote').textContent=alt.validationText;
 			setStatus(`알트 ${alt.candidates}종목 백테스트 완료 · 거래 ${alt.result.trades.length}건`,true);
 			return;
@@ -1984,8 +2055,96 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape' && se
  * stats: 연구 때 실제로 검증한 수치만 적는다. 연구 수치가 없는 전략은 규칙·특성만 설명한다.
  */
 const STRATEGY_GUIDES = {
+	altTrend11: {
+		title: '알트코인 급등락 추세추종 전략 V1.1',
+		tagline: '바이낸스 USDT 무기한 선물 알트 · 1시간봉 전용 · 매시간 거래대금 1~50위 감시 · BTC 20일선 위면 롱 / 아래면 숏 · 최대 10종목 동시 보유 · 손실은 빨리 끊고(수익 잠금) 수익은 길게',
+		tags: [
+			'다종목 포트폴리오',
+			'1시간봉 전용',
+			'BTC 20일선으로 롱·숏 전환',
+			'수익 잠금 손절',
+			'레버리지 1배 · 복리 OFF 권장',
+			'상장폐지 종목 포함 3년 검증',
+		],
+		stats: [
+			['3년 수익률 (1배·복리 OFF)', '+1,038%', 'positive'],
+			['MDD', '−23%', 'negative'],
+			['승률', '68.6%'],
+			['거래 수', '월 약 150건'],
+			['연도별 (펀딩비 제외)', '+137% / +224% / +434%'],
+			['최근 90일만 (1배)', '+0.2%'],
+		],
+		lead: 'V1.0은 최근 1년은 좋았지만 2년 이상으로 보면 원금 대부분을 잃었습니다(3년·5종목 MDD −95.6%, 2년째 1년만 −85%). 원인은 <b>손절이 너무 넓고(5~10×ATR) 하락장에서도 롱만 했기 때문</b>입니다. V1.1은 상장폐지된 종목까지 포함한 <b>최근 3년(2023-12 ~ 2026-12), 알트 640종목</b>의 1시간봉으로 원점에서 다시 찾았습니다. 투자 금액 대비 10종목 · 1배 · 복리 OFF · 수수료 0.05% 기준 <b>+791%(펀딩비 제외) / +1,038%(실제 펀딩비)</b>, 승률 68.6%, 월 약 150건입니다.',
+		sections: [
+			{
+				title: 'V1.0 → V1.1: 무엇을 왜 바꿨나',
+				items: [
+					'<b>숏 추가 (BTC 하락기)</b>: 알트는 하락장에서 대부분 같이 떨어지고 상승장에서는 골라서 오릅니다. 그래서 BTC가 20일 평균 아래일 때는 <b>급락 후 추가 이탈을 숏</b>으로 따라가게 했습니다. 숏만 따로 돌려도 3년 +216%(승률 72.4%, 연도별 +42% / +96% / +84%)로 매년 수익이었고, 롱과 합치면 롱만 할 때(+382~494%)보다 크게 좋아져 넣었습니다.',
+					'<b>롱은 BTC 상승기에만</b>: BTC가 20일 평균 위일 때만 롱을 잡습니다. 이 필터 하나로 V1.0의 하락장 대손실이 대부분 사라졌습니다.',
+					'<b>손절을 빠르게</b>: 롱 손절 10×ATR → <b>3×ATR</b>. 그리고 1.5×ATR 이상 유리해지면 손절을 <b>진입가 ± 0.3×ATR(작은 이익 확보)</b>로 옮깁니다(수익 잠금). 승률이 47% → 68.6%로 올랐습니다.',
+					'<b>수익은 길게</b>: 롱은 익절 주문 없이 최대 168시간(7일) 보유합니다. 추적 손절도 시험했지만 큰 추세를 일찍 끊어 3년 +141%로 오히려 나빴습니다.',
+				],
+			},
+			{
+				title: '전략 규칙',
+				items: [
+					'<b>감시 대상</b>: V1.0과 같음 — 매 정시 직전 24시간 거래대금 합 <b>1~50위</b> 알트(BTC·ETH 등 대형·스테이블 제외, 상장 168시간 미만 제외).',
+					'<b>방향 판단</b>: 신호 봉 마감 시 BTCUSDT 선물 1시간봉 종가가 <b>최근 480봉(20일) 종가 평균보다 크면 롱만</b>, 아니면 <b>숏만</b> 진입합니다. 480봉 중 빠진 봉이 있으면 그 시간은 진입하지 않습니다. 이미 연 포지션은 방향이 바뀌어도 규칙대로 마무리합니다.',
+					'<b>U 급등 추세 (롱)</b>: 종가가 48시간 전 종가보다 <b>+30% 이상</b>이고 종가로 <b>직전 6봉 최고가를 돌파</b>하면 진입. 손절 <b>3×ATR</b>, 익절 없음, 최대 <b>168시간</b> 보유.',
+					'<b>D 급락 추세 (숏)</b>: 종가가 48시간 전 종가보다 <b>−10% 이하</b>이고 종가로 <b>직전 6봉 최저가를 이탈</b>하면 진입. 손절 <b>4×ATR</b>, 익절 <b>3×ATR</b>, 최대 <b>72시간</b> 보유.',
+					'<b>수익 잠금</b>: 봉 마감마다 진입 후 최고가(숏은 최저가)를 갱신해, 진입가에서 <b>1.5×ATR</b> 이상 유리해졌으면 손절을 <b>진입가 + 0.3×ATR(숏은 − 0.3×ATR)</b>로 한 번 옮깁니다(더 나을 때만, 다음 봉부터 적용). 이후 손절 체결은 "수익 잠금 청산"으로 표시됩니다. 봉 마감가가 이미 새 손절가를 지났으면 거래소가 손절 주문을 받지 않으므로 <b>봉 마감 직후 시장가로 청산</b>(시뮬레이터: 다음 봉 시가)하고, 비운 자리는 그 봉의 새 진입에 바로 씁니다.',
+					'<b>ATR</b> = 신호 봉까지 14개 1시간봉 True Range 단순 평균(진입 시 고정).',
+					'<b>진입</b>: 신호 봉 마감 직후(다음 봉 시가) 시장가. 신호가 빈 자리보다 많으면 <b>움직임 크기(48시간 등락률 절댓값)가 큰 순</b>. 같은 종목은 청산 후 24시간 재진입 대기.',
+					'<b>자금</b>: 최대 <b>10종목</b>(화면에서 1~20 선택 가능), 종목당 증거금 = 투자 금액(복리 ON이면 직전 평가 자산) ÷ 종목 수, 포지션 = 증거금 × 레버리지(격리 마진).',
+					'<b>LONG / SHORT 설정</b>: 둘 다 켜면 위 규칙 그대로. 한쪽을 끄면 그 방향 시기에는 쉽니다.',
+				],
+			},
+			{
+				title: '3년 결과 (10종목 · 수수료 0.05%)',
+				paras: [
+					'<table style="border-collapse:collapse;margin:6px 0 10px;font-size:13px"><tr><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">레버리지</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">복리 OFF</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">복리 ON</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">비고</th></tr>'
+					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px"><b>1배 (권장)</b></td><td style="border:1px solid #d0d7de;padding:3px 8px">+791% (MDD −25.7%) · 실제 펀딩비 +1,038%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+3,090% (MDD −75%)</td><td style="border:1px solid #d0d7de;padding:3px 8px">강제청산 0</td></tr>'
+					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px">2배</td><td style="border:1px solid #d0d7de;padding:3px 8px">+1,555% (MDD −30%) · 펀딩비 포함 +2,029%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+2,976% (MDD −93%)</td><td style="border:1px solid #d0d7de;padding:3px 8px">강제청산 24건</td></tr>'
+					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px">3배</td><td style="border:1px solid #d0d7de;padding:3px 8px">+2,174% (MDD −36%)</td><td style="border:1px solid #d0d7de;padding:3px 8px">−77%</td><td style="border:1px solid #d0d7de;padding:3px 8px">강제청산 105건</td></tr>'
+					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px">5배</td><td style="border:1px solid #d0d7de;padding:3px 8px">+3,864%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−100%</td><td style="border:1px solid #d0d7de;padding:3px 8px">사용 금지</td></tr></table>',
+					'1배 행과 2배 펀딩비 포함 값은 최종 규칙으로 다시 잰 값이고, 나머지 칸(2배 펀딩비 제외 · 3배 · 5배 · 복리 ON)은 "수익 잠금 즉시 청산" 순서를 맞추기 전에 잰 값입니다(다시 잰 칸의 차이는 약 2%). 펀딩비는 롱이 받고 숏이 내는 경우가 많아(급등 알트는 펀딩비가 크게 플러스) 실제 펀딩비를 넣으면 결과가 오히려 좋아졌습니다. 동시 보유 5종목 +1,508% · 15종목 +527% · 20종목 +407%(1배·OFF·펀딩비 제외)였지만, 5종목은 한 종목 손실이 커서 요청하신 10종목을 기본으로 했습니다.',
+					'<b>1배 · 복리 OFF 권장</b>: 3년 전체로는 레버리지·복리가 높을수록 커 보이지만, <b>시작 시점이 나쁘면</b> 크게 잃습니다(아래 "감안할 점"). 복리 ON은 수익이 몰린 분기 뒤 큰 금액으로 손실 구간을 맞아 MDD가 크게 늘었습니다.',
+				],
+			},
+			{
+				title: '최적 조건을 찾은 과정 (과최적화 점검)',
+				items: [
+					'<b>데이터</b>: 바이낸스 공개 아카이브(data.binance.vision)에서 <b>상장폐지 종목까지 포함</b>한 알트 670종목의 1시간봉과 실제 펀딩비를 받아, 매시간 그 시점의 거래대금 순위를 다시 만들었습니다(생존 편향 없음).',
+					'<b>탐색</b>: 롱·숏 신호 모양(급등·급락 후 돌파 · 반등·되돌림), 기간(24~96봉), 기준(±10~40%), 손절(1.5~10×ATR), 익절(없음·1~6×ATR), 보유(24~216시간), 수익 잠금(없음·1~3×ATR / 0~1×ATR), BTC 필터(없음·10~40일선)를 단계적으로 수천 가지 조합으로 돌렸습니다.',
+					'<b>조건</b>: 승률 60% 이상 · 월 30건 이상 · 동시 10종목. 최종 근처 192개 조합이 <b>모두</b> 조건을 만족했고 최저 +417%, 중앙값 +586%, 최저 승률 62.7%였습니다(한 점만 좋은 값이 아님).',
+					'<b>흔들기 시험</b>: 시작일 0~55일 늦게 → +799 ~ +809% · 슬리피지 0.05% / 0.1% → +779% / +714% · 수수료 0.04~0.07% → +787 ~ +819% · 롱 보유 120~216시간 → +602 ~ +733%(168시간이 봉우리).',
+				],
+			},
+			{
+				title: '시뮬레이션 = 실거래 (일치 검증)',
+				items: [
+					'<b>시뮬레이터(이 앱) = 파이썬 기준 구현</b>: 같은 90일 데이터(405종목)로 10종목 1·2배 복리 OFF, 3배 복리 ON, 5종목, 롱만, 숏만, 10배(강제청산 204건) 등 9가지를 돌려 <b>모든 거래의 진입·청산 시각, 가격, 수량, 손익, 청산 사유가 완전히 같음</b>.',
+					'<b>연구 엔진 = 파이썬 기준 구현</b>: 4개월 전 종목에서 거래 517건과 최종 자산이 같음.',
+					'<b>실거래 엔진 = 시뮬레이터</b>: 실거래 프로그램을 가상 거래소에 붙여 30일을 한 시간씩 재생(봉 마감 4초 뒤 판단, 다음 봉 시가 체결, 거래소 손절·익절 발동, 수익 잠금 시 손절 주문 교체)해 시뮬레이터와 거래 단위로 비교 → 롱·숏 10종목 복리 ON/OFF · 5종목 · 롱만 · 숏만 5가지 설정에서 <b>거래 544건과 보유 종목이 진입·청산 시각, 가격, 수량, 손익, 사유까지 모두 같음</b>.',
+					'<b>비교 기능</b>: 실거래가 매시간 남긴 후보와 BTC 방향으로 실거래 VS 시뮬레이션 화면이 같은 규칙을 다시 돌려 종목·진입 봉 기준으로 맞춥니다.',
+				],
+			},
+			{
+				title: '결과를 볼 때 감안할 점',
+				warn: true,
+				items: [
+					'<b>수익이 특정 시기에 몰림</b>: 2025-09 분기 +221%, 2026-03 분기 +315%가 대부분이고, 2025-06 분기는 −57.5%였습니다. 몇 달씩 제자리이거나 손실인 기간이 있습니다.',
+					'<b>최근 90일만 새로 시작하면</b>: 1배 +0.2%(MDD −41%, 실제 펀딩비), <b>2배는 강제청산 7건 · MDD −70%</b>(끝에는 +0.1%로 회복)였습니다. 규칙을 조금만 바꿔도 2배의 이 90일 결과가 −93%까지 달라질 만큼 시작 시점과 경로에 민감합니다. 3년 합계가 좋아도 몇 달 동안 제자리이거나 크게 흔들릴 수 있습니다.',
+					'<b>최악의 한 거래</b>: 급락·급등으로 손절가를 건너뛰어 종목 몫의 −94%를 잃은 거래가 있었습니다(1배 · 10종목이면 투자 금액의 약 −9.4%).',
+					'<b>BTC 방향 전환기</b>: 20일선 근처에서 BTC가 오르내리면 롱·숏이 번갈아 손절될 수 있습니다.',
+					'<b>이 앱의 데이터</b>: 시뮬레이터는 지금 상장된 선물만 받을 수 있어 상장폐지 종목이 빠집니다(위 3년 연구는 포함). 첫 실행은 BTC 1시간봉을 함께 받아 V1.0보다 조금 더 걸립니다.',
+					'<b>동시 실행</b>: V1.0과 V1.1은 같은 알트를 고를 수 있어 실거래에서 동시에 하나만 실행할 수 있습니다.',
+				],
+			},
+		],
+	},
 	altTrend: {
-		title: '알트코인 급등락 추세추종 전략 (2세대)',
+		title: '알트코인 급등락 추세추종 전략 V1.0',
 		tagline: '바이낸스 USDT 무기한 선물 알트 · 1시간봉 전용 · 매시간 거래대금 1~50위 감시 · 롱 전용 · 최대 동시 보유 종목 수 선택(기본 5) · 종목당 증거금 = 투자 금액(복리 ON이면 평가 자산) ÷ 종목 수',
 		tags: [
 			'다종목 포트폴리오',
