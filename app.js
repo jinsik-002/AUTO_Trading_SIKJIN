@@ -17,7 +17,7 @@ const RECOMMENDED = {
 	ai3alt: { leverage: 1, compound: false, why: '5년 연구(2022~2026, 각 해 새로 시작): 5종목 · 1배·복리 OFF 매년 +99 ~ +202% · 매년 MDD −20% 이내 (5년 연속 +759%, MDD −15.2%) · 2배부터 강제청산 발생 · 펀딩비 미반영 연구' },
 	ai1: { leverage: 1, compound: true, why: '연구 기준 1배 · 복리 ON' },
 	ai2: { leverage: 1, compound: false, why: '1배 · 복리 OFF 권장 (복리 ON은 MDD −48% · 2배부터 강제청산 위험)' },
-	ai2k: { leverage: 1, compound: false, why: '1배 · 복리 OFF 권장 (복리 ON은 MDD −43%)' },
+	ai2k: { leverage: 1, compound: false, why: '1배 · 복리 OFF 권장 (복리 ON은 MDD −42%)' },
 	ai2b: { leverage: 1, compound: true, why: '7년 연구: 1배·복리 ON +504% (MDD −18.6%) · 투자 금액 × 레버리지 2,000 USDT 이상 권장' },
 };
 const RECOMMENDED_DEFAULT = { leverage: 1, compound: false, why: '연구 기준 1배 · 복리 OFF' };
@@ -773,7 +773,7 @@ function runAIStrategy2(rows, commissionRate, compound, directions, p = AI2_PARA
 
 // ---- AI전략2 (KORU_서울세션스위칭): 한국장 숏 · 미국 정규장은 추세 방향 · 그 외 시간 롱
 const AI2K_SYMBOL = 'KORUUSDT';
-const AI2K_PARAMS = { mom: [3, 4, 5, 6], krStart: 8, krEnd: 15, usStart: 9, usEnd: 16 };
+const AI2K_PARAMS = { mom: [4, 5, 6, 7], krStart: 8, krEnd: 15, usStart: 9, usEnd: 16 };
 function kstClock(time) { const h = Math.floor(time / HOUR) + 9; return { hour: h % 24, weekday: (Math.floor(h / 24) + 3) % 7 }; } // 한국 시각 (UTC+9 고정), 요일 0=월
 function ai2kSegment(time, ny, p = AI2K_PARAMS) { // time 에 시작하는 봉: 'kr' 평일 08:00~15:00 KST / 'us' 평일 09:00~16:00 ET / 'off'
 	const k = kstClock(time);
@@ -1710,7 +1710,7 @@ async function runBacktest() {
 			const longs=result.trades.filter(trade=>trade.side==='롱'),shorts=result.trades.filter(trade=>trade.side==='숏');
 			const sum=list=>list.reduce((total,trade)=>total+trade.pnl,0),signedUsd=v=>`${v>=0?'+':'-'}$${fmtUsd(Math.abs(v))}`;
 			const src=rows.source==='futures'?`${symbol}은 현물이 없어 선물 캔들로 계산했습니다${rows.splits?.length?` (액면분할 보정: ${rows.splits.map(x=>`${new Date(x.time).toISOString().slice(0,10)} ${x.ratio}`).join(', ')})`:''}. `:'';
-			validationText=`${symbol!==AI2K_SYMBOL?`⚠ ${AI2K_SYMBOL}(KORU) 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 한국 증시 시간에 움직이는 한국 주식·ETF 기초 종목이 아니면 의미가 없습니다. `:''}${src}AI전략2 (KORU_서울세션스위칭) · 평일 한국장(08:00~15:00 KST) 숏 / 미국 정규장(평일 09:00~16:00 ET)은 추세 방향(현재가 vs 3·4·5·6일 전 뉴욕 일봉 종가 다수결, 동률이면 무포지션) / 그 외 시간 롱. 진입 시 투자 금액 × 레버리지 전액, 가격 손절 없음. 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2(KORU) ${formatPct(ai.total)} / 승률 ${formatPct(ai.winRate)} / MDD ${formatPct(ai.mdd)} / ${ai.trades}건 (롱 ${longs.length}건 ${signedUsd(sum(longs))} · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))}).`;
+			validationText=`${symbol!==AI2K_SYMBOL?`⚠ ${AI2K_SYMBOL}(KORU) 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 한국 증시 시간에 움직이는 한국 주식·ETF 기초 종목이 아니면 의미가 없습니다. `:''}${src}AI전략2 (KORU_서울세션스위칭) · 평일 한국장(08:00~15:00 KST) 숏 / 미국 정규장(평일 09:00~16:00 ET)은 추세 방향(현재가 vs 4·5·6·7일 전 뉴욕 일봉 종가 다수결, 동률이면 무포지션) / 그 외 시간 롱. 진입 시 투자 금액 × 레버리지 전액, 가격 손절 없음. 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2(KORU) ${formatPct(ai.total)} / 승률 ${formatPct(ai.winRate)} / MDD ${formatPct(ai.mdd)} / ${ai.trades}건 (롱 ${longs.length}건 ${signedUsd(sum(longs))} · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))}).`;
 		}
 		else if(strategy==='ai1'){
 			result=runAIStrategy1(rows,commission,compound,directions);
@@ -2737,8 +2737,8 @@ const STRATEGY_GUIDES = {
 		title: 'AI전략2 (KORU_서울세션스위칭)',
 		tagline: 'KORUUSDT 1시간봉 전용 · 한국장 숏 · 장외 시간 롱 · 미국장 추세 · 투자 금액 전액 진입 · 복리 OFF 권장',
 		tags: ['단일 종목', 'KORUUSDT', '1시간봉 전용', '롱·숏', '전액 노출', '서울·뉴욕 시간'],
-		stats: [['수익률 (1배·OFF)', '+500%', 'positive'], ['MDD', '-14.7%', 'negative'], ['승률', '59%'], ['거래 수', '434건'], ['복리 ON', '+7,115% / -42.9%']],
-		lead: 'KORUUSDT 선물 1시간봉(2026-06-22 ~ 2026-12-18) 기준 1배·복리 OFF <b>+500%, MDD −14.7%, 승률 59%, 434건</b>이고 <b>7개월 모두 월간 수익</b>이었습니다. 복리 ON은 +7,115%지만 MDD −42.9%로 낙폭이 커서, <b>기본 설정을 복리 OFF</b>로 바꿨습니다(수익 곡선 직선도 R² 0.81 → 0.96).',
+		stats: [['수익률 (1배·OFF)', '+499%', 'positive'], ['MDD', '-13.4%', 'negative'], ['승률', '59%'], ['거래 수', '440건'], ['복리 ON', '+6,942% / -42.4%']],
+		lead: 'KORUUSDT 선물 1시간봉(2026-06-22 ~ 2026-12-18) 기준 1배·복리 OFF <b>+499%, MDD −13.4%, 승률 59%, 440건</b>이고 <b>7개월 모두 월간 수익</b>이었습니다. 복리 ON은 +6,942%지만 MDD −42.4%로 낙폭이 커서, <b>기본 설정을 복리 OFF</b>로 바꿨습니다(수익 곡선 직선도 R² 0.78 → 0.94).',
 		sections: [
 			{ title: '왜 이렇게 설계했나', paras: [
 				'KORU는 한국 증시(MSCI Korea)의 3배 레버리지 ETF입니다. 바이낸스 KORU 선물은 24시간 거래되므로, 미국 ETF가 닫혀 있는 <b>한국 정규장 시간에 실시간으로 한국 증시를 따라</b> 움직입니다.',
@@ -2747,7 +2747,7 @@ const STRATEGY_GUIDES = {
 			] },
 			{ title: '전략 규칙', items: [
 				'<b>한국장 (평일 08:00~15:00 KST 봉)</b>: <b>숏</b>. 08:00 봉은 개장 전 동시호가, 15:00 봉은 마감 동시호가(15:30) 반등 구간이라 15:00에 숏을 정리합니다.',
-				'<b>미국 정규장 (평일 09:00~16:00 ET 봉, 서머타임 자동)</b>: <b>추세 방향</b>. 현재가를 3·4·5·6일 전 뉴욕 일봉 종가와 비교해 다수결로 상승이면 롱, 하락이면 숏(동률이면 무포지션).',
+				'<b>미국 정규장 (평일 09:00~16:00 ET 봉, 서머타임 자동)</b>: <b>추세 방향</b>. 현재가를 4·5·6·7일 전 뉴욕 일봉 종가와 비교해 다수결로 상승이면 롱, 하락이면 숏(동률이면 무포지션).',
 				'<b>그 외 시간 (주말 포함)</b>: <b>롱</b>.',
 				'<b>체결</b>: 매 봉 마감 때 다음 봉의 포지션을 정하고, 바뀌면 시장가로 바꿉니다. 하루 3~4번(08:00·15:00 KST, 미국장 시작·마감) 전환합니다. 가격 손절은 없습니다.',
 				'<b>자금</b>: 진입할 때 투자 금액(복리 ON이면 현재 자산) × 레버리지 전액.',
@@ -2755,17 +2755,18 @@ const STRATEGY_GUIDES = {
 			] },
 			{ title: '검증 결과', items: [
 				'한국장 시간 창(07~09시 시작 × 14~16시 종료, 9가지)과 추세 기간(2~10일 모멘텀·EMA·SMA, 12가지)을 바꾼 108개 조합의 중앙값이 실제 KORU·합성 KORU 앞/뒤 구간 모두 +130% 이상이었습니다. 최악의 경우도 한 구간(−12%)을 빼면 모두 수익이었습니다. 한 설정에만 맞춘 결과가 아닙니다.',
-				'합성 KORU(EWY 3배, 2026-03-16 ~ 12-14): 실제 KORU 상장 전 상승장 구간(03~06월)만 따로 +862%, 10개월 모두 월간 수익.',
-				'<b>1시간 늦게 체결해도 +677%</b>(실제 펀딩비 기준), 수수료 0.1%(2배) +4,117%, 0.2%(4배) +1,738%. 롱만 +434% / 숏만 +1,044%.',
+				'합성 KORU(EWY 3배, 2026-03-16 ~ 12-14): 실제 KORU 상장 전 상승장 구간(03~06월)만 따로 +1,125%, 10개월 모두 월간 수익.',
+				'<b>1시간 늦게 체결해도 +809%</b>(복리 ON · 펀딩비 제외), 수수료 0.1%(2배) +4,450%, 0.2%(4배) +1,797%. 롱만 +416% / 숏만 +1,265%.',
 				'연구 엔진 · 이 앱 · 실거래 프로그램의 계산이 거래 단위까지 일치합니다.',
 			] },
 			{ title: '기본 설정 변경 (2026-12)', items: [
-				'<b>무엇을 바꿨나</b>: 전략 규칙과 진입 크기(전액)는 그대로이고, <b>기본 설정만 복리 OFF</b>로 바꿨습니다.',
-				'<b>복리 ON / OFF (같은 기간 · 1배)</b>: ON +7,115% / MDD −42.9% · <b>OFF +500% / MDD −14.7%</b>(월별 +8 ~ +91%, 7개월 모두 플러스).',
+				'<b>무엇을 바꿨나</b>: 진입 크기(전액)는 그대로이고, <b>기본 설정을 복리 OFF</b>로 바꿨습니다. 아래처럼 추세 비교 일수도 다시 최적화했습니다.',
+				'<b>복리 ON / OFF (같은 기간 · 1배)</b>: ON +6,942% / MDD −42.4% · <b>OFF +499% / MDD −13.4%</b>(월별 +5 ~ +94%, 7개월 모두 플러스).',
+				'<b>추세 비교 일수 3·4·5·6일 → 4·5·6·7일 (2026-12 재최적화)</b>: 378개 조합 재점검 결과, 실제 KORU는 수익 그대로(+500% → +499%) MDD −14.7% → −13.4%, 합성 KORU 2026년 3~4월 급락 구간 MDD −44.9% → −33.2%(복리 OFF)로 줄었습니다. 3일 전 종가를 빼는 조합(4·5·6, 5·6·7, 4·5·7일 등)이 모두 같은 개선을 보여 한 설정에만 맞춘 결과가 아닙니다.',
 				'포지션 손절, 시간대별 변동성 맞춤 비중, 낙폭 브레이크도 시험했지만 수익만 줄고 곡선이 더 고르지 않아 넣지 않았습니다.',
 			] },
 			{ title: '결과를 볼 때 감안할 점', warn: true, items: [
-				'<b>낙폭</b>: 1배·복리 OFF MDD −14.7%, 복리 ON −43%, 2배는 MDD −71%, 3배는 −87%였습니다(강제청산은 없었지만 위험). <b>1배 · 복리 OFF를 권장</b>합니다.',
+				'<b>낙폭</b>: 1배·복리 OFF MDD −13.4%, 복리 ON −42%, 2배는 MDD −70%, 3배는 −86%였습니다(강제청산은 없었지만 위험). <b>1배 · 복리 OFF를 권장</b>합니다.',
 				'<b>한국장 약세가 계속된다는 가정</b>에 기대는 전략입니다. 2025년처럼 한국 증시 장중 수익이 0에 가까운 해에는 한국장 숏의 몫이 줄고 장외 롱이 주 수익원이 됩니다.',
 				'한국·미국 휴장일도 평일과 같이 처리합니다. 바이낸스 데이터는 약 6개월(합성 포함 9개월)뿐이라 이후 시장 성격이 바뀌면 성과가 달라질 수 있습니다.',
 				'<b>KORU 전용</b>입니다. 한국 증시 시간에 움직이는 한국 주식·ETF 기초 종목이 아니면 의미가 없습니다(다른 종목이면 경고 표시).',
