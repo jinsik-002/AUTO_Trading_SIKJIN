@@ -16,8 +16,8 @@ const RECOMMENDED = {
 	altTrend12: { leverage: 1, compound: false, why: '7년 연구(2020~2026): 20종목 · 1배·복리 OFF +183% (MDD −15.8%) · 7년 모두 플러스 · 2배부터 강제청산 발생 · 투자 금액 200 USDT 이상 권장' },
 	ai3alt: { leverage: 1, compound: false, why: '5년 연구(2022~2026, 각 해 새로 시작): 5종목 · 1배·복리 OFF 매년 +99 ~ +202% · 매년 MDD −20% 이내 (5년 연속 +759%, MDD −15.2%) · 2배부터 강제청산 발생 · 펀딩비 미반영 연구' },
 	ai1: { leverage: 1, compound: true, why: '연구 기준 1배 · 복리 ON' },
-	ai2: { leverage: 1, compound: true, why: '1배 권장(2배부터 강제청산 위험) · 복리 ON' },
-	ai2k: { leverage: 1, compound: true, why: '1배 권장 · 복리 ON' },
+	ai2: { leverage: 1, compound: false, why: '1배 · 복리 OFF 권장 (복리 ON은 MDD −48% · 2배부터 강제청산 위험)' },
+	ai2k: { leverage: 1, compound: false, why: '1배 · 복리 OFF 권장 (복리 ON은 MDD −43%)' },
 	ai2b: { leverage: 1, compound: true, why: '7년 연구: 1배·복리 ON +504% (MDD −18.6%) · 투자 금액 × 레버리지 2,000 USDT 이상 권장' },
 };
 const RECOMMENDED_DEFAULT = { leverage: 1, compound: false, why: '연구 기준 1배 · 복리 OFF' };
@@ -727,6 +727,7 @@ function runAIStrategy1(rows, commissionRate, compound, directions) {
 // 장기 국면 L: 현재가 vs 일봉 종가 EMA30
 // 다음 봉 포지션: S 상승·L 상승 → 계속 롱 / S 상승 → 정규장만 롱 / S 하락 → 정규장 숏·장외 시간 롱
 const AI2_SYMBOL = 'SOXLBUSDT';
+const AI2_SIZE_PCT = 100; // AI전략2 (SOXLB · KORU) 진입 크기: 투자 금액(복리 ON 이면 자산) × 레버리지의 100% (전액)
 const AI2_PARAMS = { mom: [3, 4, 5, 7], longEma: 30, sessionStart: 9, sessionEnd: 16 };
 const NY_PARTS = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', weekday: 'short', hourCycle: 'h23' });
 function nyClock(time) {
@@ -765,7 +766,7 @@ function runAIStrategy2(rows, commissionRate, compound, directions, p = AI2_PARA
 			const reason = prev && prev.short !== s.short ? '단기 국면 전환' : s.nextSession && !s.session ? '정규장 시작 전환' : !s.nextSession && s.session ? '정규장 마감 전환' : '장기 국면 전환';
 			trader.close(row, row.close, reason);
 		}
-		if (want && trader.equity > 0 && trader.open(row, want, row.close, 100)) trader.stop = 0; // 전액 노출 (투자 금액 × 레버리지), 가격 손절 없음
+		if (want && trader.equity > 0 && trader.open(row, want, row.close, AI2_SIZE_PCT)) trader.stop = 0; // 전액 노출 (투자 금액 × 레버리지), 가격 손절 없음
 	}
 	return trader.finish(rows);
 }
@@ -805,7 +806,7 @@ function runAIStrategy2K(rows, commissionRate, compound, directions, p = AI2K_PA
 		if ((want === 1 && !directions.long) || (want === -1 && !directions.short)) want = 0;
 		if (want === trader.side) continue;
 		if (trader.side) trader.close(row, row.close, ai2kReason(s));
-		if (want && trader.equity > 0 && trader.open(row, want, row.close, 100)) trader.stop = 0; // 전액 노출, 가격 손절 없음
+		if (want && trader.equity > 0 && trader.open(row, want, row.close, AI2_SIZE_PCT)) trader.stop = 0; // 전액 노출, 가격 손절 없음
 	}
 	return trader.finish(rows);
 }
@@ -2694,10 +2695,10 @@ const STRATEGY_GUIDES = {
 	},
 	ai2: {
 		title: 'AI전략2 (SOXLB_뉴욕세션스위칭)',
-		tagline: 'SOXLBUSDT 1시간봉 전용 · 일 단위 추세 국면 × 미국 정규장 시간대 · 수익 최대화형 (낙폭 큼)',
+		tagline: 'SOXLBUSDT 1시간봉 전용 · 일 단위 추세 국면 × 미국 정규장 시간대 · 투자 금액 전액 진입 · 복리 OFF 권장',
 		tags: ['단일 종목', 'SOXLBUSDT', '1시간봉 전용', '롱·숏', '전액 노출', '뉴욕 시간'],
-		stats: [['수익률', '+567%', 'positive'], ['MDD', '-47.8%', 'negative'], ['승률', '57%'], ['거래 수', '198건'], ['ETF 3년', '+3,674%', 'positive']],
-		lead: 'SOXLB 1시간봉(2026-07-07 ~ 2026-12-14, 같은 기간 단순 보유 −79%) 기준 <b>+567%, MDD −47.8%, 승률 57%, 198건</b>입니다. 같은 구간 AI전략1(+139%)의 약 4배, 터틀전략3(+32%)의 약 17배입니다. 대신 낙폭이 큰 <b>수익 최대화형</b>입니다.',
+		stats: [['수익률 (1배·OFF)', '+264%', 'positive'], ['MDD', '-24.3%', 'negative'], ['승률', '58%'], ['거래 수', '207건'], ['복리 ON', '+708% / -47.7%']],
+		lead: 'SOXLB 1시간봉(2026-07-07 ~ 2026-12-18, 같은 기간 단순 보유 큰 폭 하락) 기준 1배·복리 OFF <b>+264%, MDD −24.3%, 승률 58%, 207건</b>입니다. 복리 ON은 +708%지만 MDD −47.7%로 낙폭이 커서, <b>기본 설정을 복리 OFF</b>로 바꿨습니다(수익 곡선 직선도 R² 0.63 → 0.80).',
 		sections: [
 			{ title: '왜 이렇게 설계했나', paras: [
 				'SOXL은 반도체 지수의 3배 레버리지 ETF입니다. 1시간 단위 움직임은 거의 무작위라(자기상관 ≈ 0) 짧은 신호로는 예측이 어렵습니다. 대신 <b>언제 움직이는지</b>에 뚜렷한 구조가 있었습니다.',
@@ -2718,8 +2719,13 @@ const STRATEGY_GUIDES = {
 				'국면 기간(단기 3~7일, 장기 EMA 20~50일)을 바꾼 54개 조합이 세 데이터·모든 국면에서 모두 수익이었습니다. 한 설정에만 맞춘 결과가 아닙니다.',
 				'수수료 0.1%(2배)에서도 +448%, 롱만 +101% / 숏만 +231%, 복리 OFF +244%(MDD −24%).',
 			] },
+			{ title: '기본 설정 변경 (2026-12)', items: [
+				'<b>무엇을 바꿨나</b>: 전략 규칙과 진입 크기(전액)는 그대로이고, <b>기본 설정만 복리 OFF</b>로 바꿨습니다.',
+				'<b>복리 ON / OFF (1배)</b>: SOXLB 현물 ON +708% / MDD −47.7% · <b>OFF +264% / −24.3%</b>. SOXL 선물(2026-05-15~) ON +1,140% / −45.6% · <b>OFF +320% / −19.8%</b>.',
+				'포지션 손절, 시간대별 변동성 맞춤 비중, 낙폭 브레이크, 강한 시간대만 들고 있는 시간 창 규칙도 시험했습니다. 바이낸스 기간에는 좋아 보인 것도 미국 ETF 3년치에서 무너져(과최적화) 넣지 않았습니다.',
+			] },
 			{ title: '결과를 볼 때 감안할 점', warn: true, items: [
-				'<b>낙폭이 큽니다</b>: SOXLB MDD −48%, ETF 3년 MDD −83%. 수익을 최대화하는 대신 큰 손실 구간을 견뎌야 합니다.',
+				'<b>낙폭</b>: 1배·복리 OFF MDD −24%, 복리 ON −48%. 월별 수익이 고르지 않고 큰 수익이 몇 달에 몰립니다. <b>1배 · 복리 OFF를 권장</b>합니다.',
 				'<b>레버리지 주의</b>: 바이낸스 기간은 2배에서 +1,511%였지만, ETF 3년치는 2배부터 밤사이 ±30% 급변으로 강제청산이 나왔습니다. <b>1배를 권장</b>합니다.',
 				'<b>시각이 중요</b>합니다: 전환을 1시간 늦게 하면 SOXLB −14%로 바뀝니다. 정규장 시작·마감 시각의 봉 마감 직후에 바로 주문해야 합니다.',
 				'미국 휴장일·조기 폐장일도 평일과 같이 처리합니다. 바이낸스 데이터는 약 7개월뿐이라 이후 시장 성격이 바뀌면 성과가 달라질 수 있습니다.',
@@ -2729,10 +2735,10 @@ const STRATEGY_GUIDES = {
 	},
 	ai2k: {
 		title: 'AI전략2 (KORU_서울세션스위칭)',
-		tagline: 'KORUUSDT 1시간봉 전용 · 한국장 숏 · 장외 시간 롱 · 미국장 추세 · 수익 최대화형 (낙폭 큼)',
+		tagline: 'KORUUSDT 1시간봉 전용 · 한국장 숏 · 장외 시간 롱 · 미국장 추세 · 투자 금액 전액 진입 · 복리 OFF 권장',
 		tags: ['단일 종목', 'KORUUSDT', '1시간봉 전용', '롱·숏', '전액 노출', '서울·뉴욕 시간'],
-		stats: [['수익률', '+6,012%', 'positive'], ['MDD', '-43.0%', 'negative'], ['승률', '59%'], ['거래 수', '418건'], ['복리 OFF', '+482%', 'positive']],
-		lead: 'KORUUSDT 선물 1시간봉(2026-06-22 ~ 2026-12-14, 같은 기간 단순 보유 −88%) 기준 복리 ON <b>+6,012%, MDD −43.0%, 승률 59%, 418건</b>, 복리 OFF <b>+482%(MDD −14.8%)</b>입니다. 7개월 모두 월간 수익이었습니다. 낙폭이 큰 <b>수익 최대화형</b>입니다.',
+		stats: [['수익률 (1배·OFF)', '+500%', 'positive'], ['MDD', '-14.7%', 'negative'], ['승률', '59%'], ['거래 수', '434건'], ['복리 ON', '+7,115% / -42.9%']],
+		lead: 'KORUUSDT 선물 1시간봉(2026-06-22 ~ 2026-12-18) 기준 1배·복리 OFF <b>+500%, MDD −14.7%, 승률 59%, 434건</b>이고 <b>7개월 모두 월간 수익</b>이었습니다. 복리 ON은 +7,115%지만 MDD −42.9%로 낙폭이 커서, <b>기본 설정을 복리 OFF</b>로 바꿨습니다(수익 곡선 직선도 R² 0.81 → 0.96).',
 		sections: [
 			{ title: '왜 이렇게 설계했나', paras: [
 				'KORU는 한국 증시(MSCI Korea)의 3배 레버리지 ETF입니다. 바이낸스 KORU 선물은 24시간 거래되므로, 미국 ETF가 닫혀 있는 <b>한국 정규장 시간에 실시간으로 한국 증시를 따라</b> 움직입니다.',
@@ -2753,8 +2759,13 @@ const STRATEGY_GUIDES = {
 				'<b>1시간 늦게 체결해도 +677%</b>(실제 펀딩비 기준), 수수료 0.1%(2배) +4,117%, 0.2%(4배) +1,738%. 롱만 +434% / 숏만 +1,044%.',
 				'연구 엔진 · 이 앱 · 실거래 프로그램의 계산이 거래 단위까지 일치합니다.',
 			] },
+			{ title: '기본 설정 변경 (2026-12)', items: [
+				'<b>무엇을 바꿨나</b>: 전략 규칙과 진입 크기(전액)는 그대로이고, <b>기본 설정만 복리 OFF</b>로 바꿨습니다.',
+				'<b>복리 ON / OFF (같은 기간 · 1배)</b>: ON +7,115% / MDD −42.9% · <b>OFF +500% / MDD −14.7%</b>(월별 +8 ~ +91%, 7개월 모두 플러스).',
+				'포지션 손절, 시간대별 변동성 맞춤 비중, 낙폭 브레이크도 시험했지만 수익만 줄고 곡선이 더 고르지 않아 넣지 않았습니다.',
+			] },
 			{ title: '결과를 볼 때 감안할 점', warn: true, items: [
-				'<b>낙폭이 큽니다</b>: 복리 ON MDD −43%. 2배는 MDD −71%, 3배는 −87%였습니다(강제청산은 없었지만 위험). <b>1배를 권장</b>합니다.',
+				'<b>낙폭</b>: 1배·복리 OFF MDD −14.7%, 복리 ON −43%, 2배는 MDD −71%, 3배는 −87%였습니다(강제청산은 없었지만 위험). <b>1배 · 복리 OFF를 권장</b>합니다.',
 				'<b>한국장 약세가 계속된다는 가정</b>에 기대는 전략입니다. 2025년처럼 한국 증시 장중 수익이 0에 가까운 해에는 한국장 숏의 몫이 줄고 장외 롱이 주 수익원이 됩니다.',
 				'한국·미국 휴장일도 평일과 같이 처리합니다. 바이낸스 데이터는 약 6개월(합성 포함 9개월)뿐이라 이후 시장 성격이 바뀌면 성과가 달라질 수 있습니다.',
 				'<b>KORU 전용</b>입니다. 한국 증시 시간에 움직이는 한국 주식·ETF 기초 종목이 아니면 의미가 없습니다(다른 종목이면 경고 표시).',
