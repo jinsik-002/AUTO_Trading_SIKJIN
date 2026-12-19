@@ -1650,6 +1650,9 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 	const allowed = new Set([[1, 'long'], [-1, 'short']].filter(([, k]) => !directions || directions[k] !== false).map(([x]) => x));
 	let cash = capital, pending = [], pos = [], fundingTotal = 0, halted = false, liquidations = 0;
 	const lastExit = new Map(), trades = [], equityCurve = [];
+	// 실거래 최소 투자 금액 안내용 기록 (결과 계산에는 영향 없음): 진입 시도마다 '주문되려면 필요한 투자 금액 = 투자 금액 × 최소 주문 수량 ÷ 전략이 정한 수량(잔고 부족 · 단위 내림 전)'.
+	// 최소 주문 미만으로 건너뛴 신호가 다음 봉에도 이어지면 같은 신호로 보고 한 번만 센다.
+	const minOrder = { need: [], skipped: 0, noRule: 0, cashShort: 0 }, lastSkip = new Map();
 	const closeTrade = (Q, t, price, reason) => {
 		const g = Q.d * (price - Q.e) * Q.q - Q.q * price * fee;
 		cash += g; Q.pnl += g; Q.fees += Q.q * price * fee; lastExit.set(Q.s, t);
@@ -1669,11 +1672,19 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 				const margin = (compound ? Math.max(0, eqNow) : capital) / slots;
 				let ntl = margin * lev;
 				if (ai3) ntl = altAi3Notional(compound ? Math.max(0, eqNow) : capital, slots, lev, fam.stop, nAtr, px); // AI3: 거래당 손절 위험 1.5%
+				const want = ntl; // 전략이 정한 주문 금액 (잔고 부족으로 줄기 전) — 최소 주문 안내용
 				const avail = cash - pos.reduce((sum, Q) => sum + Q.ntl / lev, 0);
 				ntl = Math.min(ntl, Math.max(0, avail) * lev);
 				if (ntl <= 0) continue;
 				const flt = P.filters ? P.filters[s] : null; // 거래소 수량 단위로 내림 (실거래 · alt2.order_qty 와 같은 계산)
 				const q = altOrderQty(ntl, px, flt);
+				if (!flt) minOrder.noRule++;
+				else {
+					const need = capital * minOrderQty(px, flt) / (want / px);
+					if (q > 0) minOrder.need.push(need);
+					else if (need <= capital + 1e-9) minOrder.cashShort++; // 잔고가 모자라 줄어든 주문: 투자 금액을 늘려도 같은 비율이라 최소 주문 안내에서 제외
+					else { const key = s + '|' + k; if (lastSkip.get(key) !== t - 1) { minOrder.need.push(need); minOrder.skipped++; } lastSkip.set(key, t); }
+				}
 				if (q <= 0) continue;
 				if (P.filters) ntl = q * px;
 				cash -= ntl * fee;
@@ -1748,7 +1759,7 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 	}
 	const openAtEnd = pos.length;
 	for (const Q of pos) closeTrade(Q, t1 - 1, Q.last, '기간 종료');
-	return { initial: capital, finalEquity: cash, equityCurve, trades, fundingTotal, openAtEnd, liquidations, halted };
+	return { initial: capital, finalEquity: cash, equityCurve, trades, fundingTotal, openAtEnd, liquidations, halted, minOrder };
 }
 // 펀딩비 이벤트를 봉 시작 시점에 정산되도록 종목별 배열에 넣는다 (이벤트 시각 이후 첫 봉 시가에 정산)
 function altSetFunding(P, eventsBySymbol) {
@@ -1995,8 +2006,82 @@ function renderTrades(trades) {
 	$('tradesBody').innerHTML=trades.map((trade,index)=>({trade,index})).slice(-300).reverse().map(({trade,index})=>`<tr class="trade-row" data-index="${index}" tabindex="0" title="클릭하면 차트에서 해당 거래로 이동합니다"><td>${new Date(trade.entryTime).toLocaleString('ko-KR')}</td><td>${new Date(trade.exitTime).toLocaleString('ko-KR')}</td><td>${trade.side==='롱'?'롱 · LONG BUY → LONG SELL':'숏 · SHORT BUY → SHORT SELL'}</td><td>${formatTradePrice(trade.entry)}</td><td>${formatTradePrice(trade.exit)}</td><td>${trade.qty.toFixed(4)}</td><td>${trade.reason}</td><td class="${trade.pnl>=0?'positive':'negative'}">${trade.pnl>=0?'+':''}${trade.pnl.toFixed(2)}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">거래가 없습니다.</td></tr>';
 }
 
+/* ---------- 실거래 최소 투자 금액 안내 (바이낸스 선물 최소 주문 · 레버리지 고려) ----------
+ * 실거래 프로그램(TEST_2)은 전략이 계산한 수량을 거래소 수량 단위로 내린 뒤, 최소 수량 · 최소 주문 금액에 못 미치면 진입하지 않는다 → 이 시뮬레이션과 달라짐.
+ * 시뮬레이터 수량은 투자 금액에 비례하므로(레버리지 · 복리 · 기간이 같을 때) 거래마다
+ * '실거래에서 주문되려면 필요한 투자 금액 = 이번 투자 금액 × 그 가격의 최소 주문 수량 ÷ 시뮬레이션 수량'을 구해 안내한다 (결과 계산에는 영향 없음). */
+const FUTURES_SYMBOL_MAP = { SOXLBUSDT: 'SOXLUSDT' }; // 신호(현물) → 주문(선물) 종목 — 실거래 engine.SYMBOL_MAP 과 같음
+let FUTURES_RULES = null, FUTURES_RULES_AT = 0, MINCAP_STATE = null, MINCAP_TICKET = 0;
+const escHtml = text => String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+async function futuresRules() {
+	if (FUTURES_RULES && Date.now() - FUTURES_RULES_AT < 3600000) return FUTURES_RULES;
+	const response = await fetch('https://fapi.binance.com/fapi/v1/exchangeInfo');
+	if (!response.ok) throw new Error(`HTTP ${response.status}`);
+	const rules = new Map();
+	for (const s of (await response.json()).symbols) {
+		const f = Object.fromEntries((s.filters || []).map(x => [x.filterType, x])), lot = f.LOT_SIZE || {}, mlot = f.MARKET_LOT_SIZE || lot;
+		rules.set(s.symbol, { status: s.status, contractType: s.contractType, step: String(Number(mlot.stepSize) > 0 ? mlot.stepSize : lot.stepSize),
+			minQty: String(Number(mlot.minQty) > 0 ? mlot.minQty : lot.minQty), minNotional: Number(f.MIN_NOTIONAL?.notional ?? 5) });
+	}
+	FUTURES_RULES = rules; FUTURES_RULES_AT = Date.now();
+	return rules;
+}
+const isPerpetual = r => !!r && (r.contractType === 'PERPETUAL' || r.contractType === 'TRADIFI_PERPETUAL') && r.status === 'TRADING';
+const futuresSymbolFor = (symbol, rules) => isPerpetual(rules.get(symbol)) ? symbol : isPerpetual(rules.get(FUTURES_SYMBOL_MAP[symbol])) ? FUTURES_SYMBOL_MAP[symbol] : null;
+// 이 가격에서 주문할 수 있는 가장 작은 수량: 수량 단위의 배수 · 최소 수량 이상 · 수량 × 가격 ≥ 최소 주문 금액
+function minOrderQty(price, rule) {
+	const step = Number(rule.step), decimals = ((rule.step.split('.')[1] || '').replace(/0+$/, '')).length;
+	return Number(Math.max(Number(rule.minQty), Math.ceil(rule.minNotional / price / step - 1e-9) * step).toFixed(decimals));
+}
+async function renderMinCapNote(result, symbol, run) {
+	const el = $('minCapNote'), ticket = MINCAP_TICKET;
+	const show = (cls, html) => { el.hidden = false; el.className = `strategy-note mincap-note ${cls}`; el.innerHTML = html; };
+	if (run.alt) { // 알트: 시뮬레이션이 종목마다 거래소 규칙으로 이미 수량을 내리고 최소 주문 미만은 건너뜀 → 그 기록(minOrder)으로 안내
+		const m = result.minOrder;
+		if (!m || !m.need.length) { el.hidden = true; MINCAP_STATE = null; return; }
+		MINCAP_STATE = { ...run, need: [...m.need].sort((a, b) => a - b), noRule: m.noRule, used: new Map() };
+		updateMinCapNote();
+		return;
+	}
+	let rules;
+	try { rules = await futuresRules(); }
+	catch (error) { if (ticket === MINCAP_TICKET) show('', `바이낸스 선물 주문 규칙을 불러오지 못해 실거래 최소 투자 금액을 계산하지 못했습니다 (${escHtml(error.message)}).`); return; }
+	if (ticket !== MINCAP_TICKET) return; // 그사이 새로 실행함
+	const sym = futuresSymbolFor(symbol, rules);
+	if (!sym) { show('warn', `${escHtml(symbol)} 은(는) 바이낸스 USDⓈ-M 무기한 선물에 없어 실거래 프로그램으로 거래할 수 없습니다.`); return; }
+	const rule = rules.get(sym), need = result.trades.filter(t => t.qty > 0 && t.entry > 0).map(t => run.capital * minOrderQty(t.entry, rule) / t.qty);
+	if (!need.length) { el.hidden = true; MINCAP_STATE = null; return; }
+	MINCAP_STATE = { ...run, need: need.sort((a, b) => a - b), noRule: 0, used: new Map([[sym, rule]]) };
+	updateMinCapNote();
+}
+function updateMinCapNote() {
+	const s = MINCAP_STATE, el = $('minCapNote');
+	if (!s) return;
+	const n = s.need.length, skipped = c => s.need.filter(v => v > c + 1e-9).length, unit = s.alt ? '회' : '건', what = s.alt ? '진입' : '거래', subj = s.alt ? '진입이' : '거래가';
+	const round = v => v < 100 ? Math.ceil(v / 5) * 5 : v < 1000 ? Math.ceil(v / 10) * 10 : Math.ceil(v / 50) * 50;
+	const all = round(s.need[n - 1]), p95 = round(s.need[Math.max(0, Math.ceil(n * .95) - 1)]);
+	const k = skipped(s.capital), pct = c => Math.round(c / n * 100);
+	const rule = s.alt
+		? `종목마다 그 종목의 바이낸스 선물 최소 주문(대부분 주문 금액 5 USDT 이상)으로 계산 · 종목당 주문 금액 = 투자 금액 ÷ 최대 ${s.slots}종목 × 레버리지${s.ai3 ? ' (AI3 는 손절 위험 1.5% 기준이라 더 작음)' : ''}${s.noRule ? ` · 거래소 규칙이 없는 종목(상장 폐지 등) 진입 ${s.noRule}회는 제외` : ''}`
+		: (() => { const [sym, r] = [...s.used][0]; return `바이낸스 ${escHtml(sym)} 선물 최소 주문: 수량 ${escHtml(r.step)} 단위 · 주문 금액 ${r.minNotional} USDT 이상`; })();
+	const now = !k ? `<span class="positive">이번 투자 금액 $${fmtUsd(s.capital)}이면 모든 ${subj} 실거래에서도 주문됩니다</span>`
+		: s.alt ? `<span class="negative">이번 투자 금액 $${fmtUsd(s.capital)}이면 ${k}회(${pct(k)}%)가 최소 주문 미만이라 진입하지 못합니다</span> (이 시뮬레이션도 실거래처럼 건너뛰고 계산한 결과입니다)`
+		: `<span class="negative">이번 투자 금액 $${fmtUsd(s.capital)}이면 ${k}건(${pct(k)}%)이 최소 주문 미만이라 실거래에서는 진입하지 못해 결과가 이 시뮬레이션과 달라집니다</span>`;
+	// 다시 실행하기 전에 투자 금액만 바꾼 경우: 레버리지 · 복리(· 최대 종목 수)가 같으면 수량이 투자 금액에 비례하므로 바로 계산
+	const input = Number($('capital').value);
+	const sameRun = Number($('leverage').value) === s.leverage && ($('compounding').value === 'on') === s.compound && (!s.alt || Number($('altSlots').value) === s.slots);
+	const typed = !sameRun ? ` · 레버리지 · 복리${s.alt ? ' · 최대 종목 수' : ''}를 바꿨으니 다시 실행해야 맞는 금액이 나옵니다`
+		: input > 0 && input !== s.capital ? ` · 입력한 $${fmtUsd(input)}(다시 실행 전)이면 ${skipped(input) ? `<span class="negative">${skipped(input)}${unit}(${pct(skipped(input))}%) 진입 못함</span>` : '<span class="positive">모두 주문됨</span>'}` : '';
+	el.className = `strategy-note mincap-note ${k ? 'warn' : 'ok'}`;
+	el.innerHTML = `<b>실거래 최소 투자 금액</b> (이 백테스트 ${what} ${n}${unit} · 레버리지 ${s.leverage}배 · 복리 ${s.compound ? 'ON' : 'OFF'}): 모든 ${subj} 주문되려면 <b>$${fmtUsd(all)}</b> 이상${p95 < all ? ` (${what}의 95%는 $${fmtUsd(p95)} 이상이면 주문)` : ''} — ${now}${typed}.`
+		+ `<br><span class="mincap-rule">${rule}. 레버리지를 올리면 같은 투자 금액으로 주문 수량이 커져 필요한 금액이 줄지만, 그만큼 거래당 위험도 커집니다. 가격 · 변동성이 바뀌면 달라지므로 여유 있게 넣으세요.</span>`;
+	el.hidden = false;
+}
+for (const id of ['capital', 'leverage', 'compounding', 'altSlots']) { $(id).addEventListener('input', updateMinCapNote); $(id).addEventListener('change', updateMinCapNote); }
+
 async function runBacktest() {
 	const button=$('runButton');button.disabled=true;setStatus('바이낸스 데이터 수집 중');
+	$('minCapNote').hidden=true;MINCAP_STATE=null;MINCAP_TICKET++; // 이전 결과의 최소 금액 안내는 새 결과가 나올 때까지 숨김
 	try {
 		const symbol=normalizeSymbol($('symbol').value),interval=$('interval').value;
 		const start=new Date(`${$('startDate').value}T00:00:00Z`),end=new Date(`${$('endDate').value}T23:59:59Z`);
@@ -2023,6 +2108,7 @@ async function runBacktest() {
 			if(chartSymbol)loadTradeChart(alt.rowsBySymbol.get(chartSymbol),alt.result.trades,{symbol:chartSymbol,rowsBySymbol:alt.rowsBySymbol});
 			$('periodLabel').textContent=`알트 ${alt.candidates}종목 · 1h · 투자 금액 $${fmtUsd(capital)} · 레버리지 ${leverage}x · 최대 ${slots}종목 · ${altVer==='ai3'?(directions.long&&directions.short?'롱·숏':directions.long?'롱만':'숏만'):altV11?(directions.long&&directions.short?'롱·숏 (BTC 20일선 국면)':directions.long?'롱만':'숏만'):'롱 전용'} · 복리 ${compound?'ON':'OFF'}`;
 			$('strategyNote').hidden=false;$('strategyNote').textContent=alt.validationText;
+			renderMinCapNote(alt.result,null,{capital,leverage,compound,alt:true,slots,ai3:altVer==='ai3'}); // 실거래 최소 투자 금액 (종목마다 바이낸스 최소 주문)
 			setStatus(`알트 ${alt.candidates}종목 백테스트 완료 · 거래 ${alt.result.trades.length}건`,true);
 			return;
 		}
@@ -2162,6 +2248,7 @@ async function runBacktest() {
 		$('periodLabel').textContent=label;
 		$('strategyNote').hidden=!validationText;
 		$('strategyNote').textContent=validationText;
+		renderMinCapNote(result,symbol,{capital,leverage,compound,alt:false}); // 실거래 최소 투자 금액 (바이낸스 선물 최소 주문)
 		setStatus(`${rows.length}봉 데이터 로드 완료`,true);
 	}catch(error){setStatus('오류 발생');alert(error.message);}
 	finally{button.disabled=false;}
@@ -3233,7 +3320,7 @@ const STRATEGY_GUIDES = {
 		tagline: 'SOXLBUSDT 1시간봉 전용 · 일 단위 추세 국면 × 미국 정규장 시간대 · 투자 금액 전액 진입 · 복리 OFF 권장',
 		tags: ['단일 종목', 'SOXLBUSDT', '1시간봉 전용', '롱·숏', '전액 노출', '뉴욕 시간'],
 		stats: [['수익률 (1배·OFF)', '+264%', 'positive'], ['MDD', '-24.3%', 'negative'], ['승률', '58%'], ['거래 수', '207건'], ['복리 ON', '+708% / -47.7%']],
-		lead: 'SOXLB 1시간봉(2026-07-07 ~ 2026-12-18, 같은 기간 단순 보유 큰 폭 하락) 기준 1배·복리 OFF <b>+264%, MDD −24.3%, 승률 58%, 207건</b>입니다. 복리 ON은 +708%지만 MDD −47.7%로 낙폭이 커서, <b>기본 설정을 복리 OFF</b>로 바꿨습니다(수익 곡선 직선도 R² 0.63 → 0.80).',
+		lead: 'SOXLB 1시간봉(2026-07-07 ~ 2026-12-18, 같은 기간 단순 보유 큰 폭 하락) 기준 1배·복리 OFF <b>+264%, MDD −24.3%, 승률 58%, 207건</b>입니다. 복리 ON은 +708%지만 MDD −47.7%로 낙폭이 커서, <b>기본 설정을 복리 OFF</b>로 바꿨습니다(수익 곡선 직선도 R² 0.63 → 0.80). <b>다만 이 MDD는 유리했던 바이낸스 기간의 값이고, 미국 ETF 장기 데이터에서는 낙폭이 훨씬 컸습니다</b>(아래 재점검 · 감안할 점).',
 		sections: [
 			{ title: '왜 이렇게 설계했나', paras: [
 				'SOXL은 반도체 지수의 3배 레버리지 ETF입니다. 1시간 단위 움직임은 거의 무작위라(자기상관 ≈ 0) 짧은 신호로는 예측이 어렵습니다. 대신 <b>언제 움직이는지</b>에 뚜렷한 구조가 있었습니다.',
@@ -3259,8 +3346,13 @@ const STRATEGY_GUIDES = {
 				'<b>복리 ON / OFF (1배)</b>: SOXLB 현물 ON +708% / MDD −47.7% · <b>OFF +264% / −24.3%</b>. SOXL 선물(2026-05-15~) ON +1,140% / −45.6% · <b>OFF +320% / −19.8%</b>.',
 				'포지션 손절, 시간대별 변동성 맞춤 비중, 낙폭 브레이크, 강한 시간대만 들고 있는 시간 창 규칙도 시험했습니다. 바이낸스 기간에는 좋아 보인 것도 미국 ETF 3년치에서 무너져(과최적화) 넣지 않았습니다.',
 			] },
+			{ title: '재점검 (2026-12-19)', items: [
+				'<b>설정은 잘 골라져 있습니다</b>: 단기 비교 일수 13가지 × 장기 EMA 7가지 = 91개 조합을 SOXLB 현물 · SOXL 선물 · 미국 ETF 1시간봉 2.9년 · ETF 일봉 16.8년(2010~, 장중 / 밤사이로 나눈 근사)에서 비교했습니다. 현재 설정(3·4·5·7일, EMA30)은 네 데이터 모두 상위권(샤프 순위 15 · 29 · 4 · 24위 / 91)이고, 한 데이터에서 1위인 설정은 다른 데이터에서 크게 나빴습니다. 정규장 시각은 09:00~16:00 ET가 12가지 중 가장 좋았고, 10:00 시작이면 MDD −66%로 무너집니다.',
+				'<b>보완안 21가지는 넣지 않았습니다</b>: 정규장 숏 빼기 · 하락 국면에서만 숏 · 최근 N일 시간대 흐름 필터 · 변동성 목표 비중을 시험했지만 네 데이터 모두에서 나아지는 것은 없었습니다. 예: 정규장 숏을 빼면 16년 성적은 좋아지지만(연환산 수익 ÷ MDD 0.6 → 0.9) 바이낸스 기간 수익이 절반(+266% → +127%)이 되고 MDD도 −24% → −30%로 커집니다.',
+				'<b>낙폭이 큰 이유</b>: 다른 전략(BTC · ETH · XAG)은 손절까지 자산의 1~1.5%만 걸고 7년 데이터로 검증했지만, 이 전략은 투자 금액 전액을 3배 레버리지 ETF(연 변동성 약 80~100%)에 싣고 가격 손절이 없습니다. 연환산 수익 ÷ MDD는 바이낸스 기간 24로 높지만, ETF 2.9년은 5.3(ETH 5.9 · XAG 4.7과 비슷), ETF 16년 근사는 0.6입니다.',
+			] },
 			{ title: '결과를 볼 때 감안할 점', warn: true, items: [
-				'<b>낙폭</b>: 1배·복리 OFF MDD −24%, 복리 ON −48%. 월별 수익이 고르지 않고 큰 수익이 몇 달에 몰립니다. <b>1배 · 복리 OFF를 권장</b>합니다.',
+				'<b>낙폭이 백테스트보다 클 수 있습니다</b>: 위 MDD −24%는 바이낸스 상장 뒤(2026-05~12) 유리했던 구간의 값입니다. 미국 SOXL ETF 1시간봉에서는 2.9년 MDD −41.5%였고, 2026-01-01에 100으로 시작했다면 3월 26일 31까지 떨어졌다가(최대 낙폭 −80%) 연말 +334%로 회복했습니다. 2010년부터의 일봉 근사로는 16년 중 4년이 손실(2013 −12% · 2020 −20% · 2022 −91% · 2023 −30%)이고 해마다의 MDD 중앙값은 −45%입니다. <b>1배 · 복리 OFF</b>로, 투자 금액의 절반 이상을 잃어도 버틸 수 있는 금액만 넣으세요.',
 				'<b>레버리지 주의</b>: 바이낸스 기간은 2배에서 +1,511%였지만, ETF 3년치는 2배부터 밤사이 ±30% 급변으로 강제청산이 나왔습니다. <b>1배를 권장</b>합니다.',
 				'<b>시각이 중요</b>합니다: 전환을 1시간 늦게 하면 SOXLB −14%로 바뀝니다. 정규장 시작·마감 시각의 봉 마감 직후에 바로 주문해야 합니다.',
 				'미국 휴장일·조기 폐장일도 평일과 같이 처리합니다. 바이낸스 데이터는 약 7개월뿐이라 이후 시장 성격이 바뀌면 성과가 달라질 수 있습니다.',

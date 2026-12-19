@@ -132,3 +132,8 @@ tbody tr:hover { background:#171b20; }
 .period-perf em { color:var(--muted); display:block; font-size:10px; font-style:normal; margin-top:3px; }
 @media(max-width:1000px){.period-perf{grid-template-columns:repeat(2,1fr)}}
 .label-row { display:flex; align-items:baseline; gap:6px; }
+/* 실거래 최소 투자 금액 안내 (바이낸스 선물 최소 주문) */
+.mincap-note.ok { border-left-color:var(--green); }
+.mincap-note.warn { border-left-color:var(--red); }
+.mincap-note b { color:var(--text); }
+.mincap-rule { font-size:11px; color:var(--muted); }
