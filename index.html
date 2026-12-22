@@ -33,6 +33,7 @@
 					<option value="ai2b">AI전략2 (BTC_50일선 추세돌파 · 1시간봉)</option>
 					<option value="ai2e">AI전략2 (ETH_3중 추세돌파 · 1시간봉)</option>
 					<option value="aixag">AI전략(XAG_8중 세션 · 1시간봉)</option>
+					<option value="aiscalp">AI 초단타 전략 (XRP·SOL 급락 반등 · 1분봉 · 롱 · 평균 보유 약 7분)</option>
 					<option value="aiv1">AI 내멋대로 전략 V1 (대형 코인 추세 돌파 · 거래대금 상위 16종목 · 최대 6종목 · 롱 · 1시간봉)</option>
 					<option value="ai3alt">AI3 알트코인 급등 반전 (거래대금 1~50위 · 최대 5종목 · 숏 2종 + 롱 2종 · 거래당 위험 1.5%)</option>
 					<option value="altTrend12">알트코인 급등락 추세추종 전략 V1.2 (거래대금 1~50위 · 최대 20종목 · 롱 2종 + 숏 1종 · 거래량 확인)</option>
@@ -46,7 +47,7 @@
 			<label>시작일<input id="startDate" type="date" /></label>
 			<label>종료일<input id="endDate" type="date" /></label>
 			<label>봉 간격
-				<select id="interval"><option value="30m">30분봉</option><option value="1h">1시간봉</option><option value="4h">4시간봉</option><option value="12h">12시간봉</option><option value="1d">일봉</option></select>
+				<select id="interval"><option value="1m" hidden>1분봉 (AI 초단타 전용)</option><option value="30m">30분봉</option><option value="1h">1시간봉</option><option value="4h">4시간봉</option><option value="12h">12시간봉</option><option value="1d">일봉</option></select>
 			</label>
 			<label>투자 금액 ($)<input id="capital" type="number" value="100" min="10" step="10" title="알트코인 급등락 전략은 종목당 증거금 = 이 금액 ÷ 최대 동시 보유 종목 수" /></label>
 			<label>수수료 (1회 기준 %)<input id="commission" type="number" value="0.05" min="0" max="100" step="0.01" /></label>
