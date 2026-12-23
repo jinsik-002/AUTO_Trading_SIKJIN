@@ -1104,6 +1104,9 @@ function runAIStrategy1(rows, commissionRate, compound, directions) {
 const AI2_SYMBOL = 'SOXLBUSDT';
 const AI2_SIZE_PCT = 100; // AI전략2 (SOXLB · KORU) 진입 크기: 투자 금액(복리 ON 이면 자산) × 레버리지의 100% (전액)
 const AI2_PARAMS = { mom: [3, 4, 5, 7], longEma: 30, sessionStart: 9, sessionEnd: 16 };
+// AI전략2 (SOXL · KORU) 국면 계산용 이력: 시작일 전 365일 봉도 받아 계산 (실거래 engine._ai2_history · 비교 화면 compare.warmup_ms 와 같은 1년)
+// — 기간을 짧게 잡아도 장기 국면(일봉 EMA30) · 단기 국면(3~7일 전 종가)이 실거래와 같음. 거래 · 자산은 시작일부터
+const AI2_WARM_DAYS = 365;
 const NY_PARTS = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', weekday: 'short', hourCycle: 'h23' });
 function nyClock(time) {
 	const p = {}; for (const part of NY_PARTS.formatToParts(new Date(time))) p[part.type] = part.value;
@@ -1129,9 +1132,9 @@ function ai2Signals(rows, p = AI2_PARAMS) {
 	}
 	return out;
 }
-function runAIStrategy2(rows, commissionRate, compound, directions, p = AI2_PARAMS) {
-	const signals = ai2Signals(rows, p), trader = createTrader(compound, commissionRate);
-	for (let i = 0; i < rows.length; i++) {
+function runAIStrategy2(rows, commissionRate, compound, directions, startIndex = 0, p = AI2_PARAMS) {
+	const signals = ai2Signals(rows, p), trader = createTrader(compound, commissionRate); // 국면은 받은 봉 전체(시작일 전 이력 포함)로 계산
+	for (let i = startIndex; i < rows.length; i++) {
 		const row = rows[i], s = signals[i]; trader.mark(row);
 		let want = s.desired;
 		if ((want === 1 && !directions.long) || (want === -1 && !directions.short)) want = 0;
@@ -1173,9 +1176,9 @@ function ai2kReason(s) {
 	if (s.seg !== s.segNow) return s.seg === 'kr' ? '한국장 시작 전환' : s.seg === 'us' ? '미국장 시작 전환' : s.segNow === 'kr' ? '한국장 종료 전환' : '미국장 마감 전환';
 	return '추세 전환';
 }
-function runAIStrategy2K(rows, commissionRate, compound, directions, p = AI2K_PARAMS) {
-	const signals = ai2kSignals(rows, p), trader = createTrader(compound, commissionRate);
-	for (let i = 0; i < rows.length; i++) {
+function runAIStrategy2K(rows, commissionRate, compound, directions, startIndex = 0, p = AI2K_PARAMS) {
+	const signals = ai2kSignals(rows, p), trader = createTrader(compound, commissionRate); // 추세는 받은 봉 전체(시작일 전 이력 포함)로 계산
+	for (let i = startIndex; i < rows.length; i++) {
 		const row = rows[i], s = signals[i]; trader.mark(row);
 		let want = s.desired;
 		if ((want === 1 && !directions.long) || (want === -1 && !directions.short)) want = 0;
@@ -2769,7 +2772,8 @@ async function runBacktest() {
 		$('symbol').value=symbol;
 		// 터틀 VER1.2: 시작일 전 2400봉(50일)을 함께 받아 이동평균·N을 계산 → 시작일 첫 봉부터 실거래와 같은 판단 (거래·자산은 시작일부터)
 		// AI전략2 (BTC): 시작일 전 3600봉(150일)을 함께 받아 같은 방식으로 계산
-		const warmMs=$('strategy').value==='turtle'?(TURTLE12_WARM+1)*30*60000:$('strategy').value==='ai2b'?(AI2B_WARM+1)*HOUR:$('strategy').value==='ai2e'?(AI2E_WARM+1)*HOUR:$('strategy').value==='aixag'?(XAG_WARM+1)*HOUR:0; // AI전략2 (ETH): 200일(4800봉) 이동평균 준비 · AI전략(XAG): 1000봉 EMA 준비
+		// AI전략2 (SOXL · KORU): 시작일 전 365일 봉을 함께 받아 국면 계산 (실거래와 같은 1년 이력)
+		const warmMs=$('strategy').value==='turtle'?(TURTLE12_WARM+1)*30*60000:$('strategy').value==='ai2b'?(AI2B_WARM+1)*HOUR:$('strategy').value==='ai2e'?(AI2E_WARM+1)*HOUR:$('strategy').value==='aixag'?(XAG_WARM+1)*HOUR:($('strategy').value==='ai2'||$('strategy').value==='ai2k')?AI2_WARM_DAYS*DAY:0; // AI전략2 (ETH): 200일(4800봉) 이동평균 준비 · AI전략(XAG): 1000봉 EMA 준비
 		// AI전략(XAG) · XAGUSDT: 바이낸스 상장(2026-01-07) 전은 은 현물 1시간봉 이력(xag_hist.js)을 이어 붙여 7년 검증
 		const xagData=$('strategy').value==='aixag'&&symbol===XAG_SYMBOL?await fetchXagRows(new Date(start.getTime()-warmMs),end):null;
 		const loaded=xagData?xagData.rows:await fetchKlines(symbol,interval,new Date(start.getTime()-warmMs),end);
@@ -2829,19 +2833,19 @@ async function runBacktest() {
 			validationText=`${symbol!==AI2B_SYMBOL?`⚠ ${AI2B_SYMBOL} 1시간봉 7년 데이터로 정한 규칙을 ${symbol}에 적용한 결과입니다. 종목이 다르면 성과가 크게 다를 수 있습니다. `:''}AI전략2 (BTC_50일선 추세돌파) · 1시간봉 · 50일(1200봉) 이동평균 위 = 롱만 / 아래 = 숏만 · 종가가 직전 ${AI2B_PARAMS.entry}봉 최고가(숏은 최저가) 돌파 시 진입 · 주말(한국시간 토 09:00 ~ 월 09:00) 신규 진입 없음 / 손절 진입 종가 ∓ ${AI2B_PARAMS.stop}N · 익절 ± ${AI2B_PARAMS.takeProfit}N · ${AI2B_PARAMS.lockAt}N 유리해지면 손절을 진입가 ± ${AI2B_PARAMS.lockStop}N으로 올림(수익 잠금) · 잠금 전 ${AI2B_PARAMS.stale}시간 지나면 종가 청산 / 크기: 종가가 150일(3600봉) 이동평균과 같은 쪽이고 그 선에서 ${AI2B_PARAMS.far}N 이내면 강한 신호 → 1N = 투자 금액${compound?'(복리: 자산)':''}의 ${AI2B_PARAMS.risk}%, 아니면 ${AI2B_PARAMS.weakRisk}% (× 레버리지, 자산 한도). 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2 (BTC) ${formatPct(v.total)} / 승률 ${formatPct(v.winRate)} / MDD ${formatPct(v.mdd)} / ${v.trades}건 (월 ${(v.trades/months).toFixed(1)}건) · 롱 ${longs.length}건 ${signedUsd(sum(longs))} (승률 ${formatPct(win(longs))}) · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))} (승률 ${formatPct(win(shorts))}) · 목표 익절 ${count('목표 익절')}건 · 수익 잠금 청산 ${count('수익 잠금 청산')}건 · ATR 손절 ${count('ATR 손절')}건 · 시간 청산 ${count('시간 청산')}건.`;
 		}
 		else if(strategy==='ai2'){
-			result=runAIStrategy2(rows,commission,compound,directions);
+			result=runAIStrategy2(loaded,commission,compound,directions,startIndex);
 			const ai=runStats(result),hold=(rows[rows.length-1].close/rows[0].close-1)*100;
 			const longs=result.trades.filter(trade=>trade.side==='롱'),shorts=result.trades.filter(trade=>trade.side==='숏');
 			const sum=list=>list.reduce((total,trade)=>total+trade.pnl,0),signedUsd=v=>`${v>=0?'+':'-'}$${fmtUsd(Math.abs(v))}`;
-			validationText=`${symbol!==AI2_SYMBOL?`⚠ ${AI2_SYMBOL}(SOXL) 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 미국 정규장 시간에 움직이는 미국 주식·ETF 기초 종목이 아니면 의미가 없습니다. `:''}AI전략2 (SOXLB_뉴욕세션스위칭) · 뉴욕 시간 기준 일봉으로 국면 판단: 단기 = 현재가 vs 3·4·5·7일 전 종가 다수결, 장기 = 일봉 EMA30. 단기·장기 모두 상승 → 계속 롱 / 단기 상승 → 미국 정규장(평일 09:00~16:00 ET)만 롱 / 단기 하락 → 정규장 숏 + 장외 시간 롱. 진입 시 투자 금액 × 레버리지 전액, 가격 손절 없음. 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2 ${formatPct(ai.total)} / 승률 ${formatPct(ai.winRate)} / MDD ${formatPct(ai.mdd)} / ${ai.trades}건 (롱 ${longs.length}건 ${signedUsd(sum(longs))} · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))}). 정규장 시작·마감 시각의 봉 마감 직후 바로 주문해야 성과가 납니다.`;
+			validationText=`${symbol!==AI2_SYMBOL?`⚠ ${AI2_SYMBOL}(SOXL) 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 미국 정규장 시간에 움직이는 미국 주식·ETF 기초 종목이 아니면 의미가 없습니다. `:''}AI전략2 (SOXLB_뉴욕세션스위칭) · 뉴욕 시간 기준 일봉으로 국면 판단: 단기 = 현재가 vs 3·4·5·7일 전 종가 다수결, 장기 = 일봉 EMA30 (실거래와 같이 시작일 전 1년치 봉까지 써서 계산, 거래는 시작일부터). 단기·장기 모두 상승 → 계속 롱 / 단기 상승 → 미국 정규장(평일 09:00~16:00 ET)만 롱 / 단기 하락 → 정규장 숏 + 장외 시간 롱. 진입 시 투자 금액 × 레버리지 전액, 가격 손절 없음. 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2 ${formatPct(ai.total)} / 승률 ${formatPct(ai.winRate)} / MDD ${formatPct(ai.mdd)} / ${ai.trades}건 (롱 ${longs.length}건 ${signedUsd(sum(longs))} · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))}). 정규장 시작·마감 시각의 봉 마감 직후 바로 주문해야 성과가 납니다.`;
 		}
 		else if(strategy==='ai2k'){
-			result=runAIStrategy2K(rows,commission,compound,directions);
+			result=runAIStrategy2K(loaded,commission,compound,directions,startIndex);
 			const ai=runStats(result),hold=(rows[rows.length-1].close/rows[0].close-1)*100;
 			const longs=result.trades.filter(trade=>trade.side==='롱'),shorts=result.trades.filter(trade=>trade.side==='숏');
 			const sum=list=>list.reduce((total,trade)=>total+trade.pnl,0),signedUsd=v=>`${v>=0?'+':'-'}$${fmtUsd(Math.abs(v))}`;
-			const src=rows.source==='futures'?`${symbol}은 현물이 없어 선물 캔들로 계산했습니다${rows.splits?.length?` (액면분할 보정: ${rows.splits.map(x=>`${new Date(x.time).toISOString().slice(0,10)} ${x.ratio}`).join(', ')})`:''}. `:'';
-			validationText=`${symbol!==AI2K_SYMBOL?`⚠ ${AI2K_SYMBOL}(KORU) 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 한국 증시 시간에 움직이는 한국 주식·ETF 기초 종목이 아니면 의미가 없습니다. `:''}${src}AI전략2 (KORU_서울세션스위칭) · 평일 한국장(08:00~15:00 KST) 숏 / 미국 정규장(평일 09:00~16:00 ET)은 추세 방향(현재가 vs 4·5·6·7일 전 뉴욕 일봉 종가 다수결, 동률이면 무포지션) / 그 외 시간 롱. 진입 시 투자 금액 × 레버리지 전액, 가격 손절 없음. 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2(KORU) ${formatPct(ai.total)} / 승률 ${formatPct(ai.winRate)} / MDD ${formatPct(ai.mdd)} / ${ai.trades}건 (롱 ${longs.length}건 ${signedUsd(sum(longs))} · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))}).`;
+			const src=loaded.source==='futures'?`${symbol}은 현물이 없어 선물 캔들로 계산했습니다${loaded.splits?.length?` (액면분할 보정: ${loaded.splits.map(x=>`${new Date(x.time).toISOString().slice(0,10)} ${x.ratio}`).join(', ')})`:''}. `:'';
+			validationText=`${symbol!==AI2K_SYMBOL?`⚠ ${AI2K_SYMBOL}(KORU) 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 한국 증시 시간에 움직이는 한국 주식·ETF 기초 종목이 아니면 의미가 없습니다. `:''}${src}AI전략2 (KORU_서울세션스위칭) · 평일 한국장(08:00~15:00 KST) 숏 / 미국 정규장(평일 09:00~16:00 ET)은 추세 방향(현재가 vs 4·5·6·7일 전 뉴욕 일봉 종가 다수결, 동률이면 무포지션 · 실거래와 같이 시작일 전 봉까지 써서 계산) / 그 외 시간 롱. 진입 시 투자 금액 × 레버리지 전액, 가격 손절 없음. 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2(KORU) ${formatPct(ai.total)} / 승률 ${formatPct(ai.winRate)} / MDD ${formatPct(ai.mdd)} / ${ai.trades}건 (롱 ${longs.length}건 ${signedUsd(sum(longs))} · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))}).`;
 		}
 		else if(strategy==='ai1'){
 			result=runAIStrategy1(rows,commission,compound,directions);
