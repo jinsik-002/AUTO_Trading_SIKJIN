@@ -21,6 +21,7 @@ const RECOMMENDED = {
 	ai2b: { leverage: 1, compound: true, why: '7년 연구: 1배·복리 ON +504% (MDD −18.6%) · 투자 금액 × 레버리지 2,000 USDT 이상 권장' },
 	ai2e: { leverage: 2, compound: false, why: '7년 연구: 2배·복리 OFF +343% (MDD −8.3%) · 세 슬리브가 투자 금액을 1/3씩 쓰므로 2배여도 슬리브당 최대 2/3 · 투자 금액 × 레버리지 3,000 USDT 이상 권장' },
 	aiv1: { leverage: 1, compound: false, why: '6.5년 연구(2020-06~2026-12, 상장폐지 종목 포함): 1배·복리 OFF +243% (연 +37%) · MDD 투자금 대비 −28.1% · 고점 대비 −15.8% · 학습 연 36% / 검증 연 38% · 2배는 투자금 대비 MDD −56% · 투자 금액 600 USDT 이상 권장(최소 주문 금액)' },
+	aiv1p: { leverage: 1, compound: false, why: '6.5년 연구(2020-06~2026-12, 상장폐지 종목 포함): 1배·복리 OFF +200% (연 +31%) · MDD 투자금 대비 −16.0% · 고점 대비 −8.2% · 샤프 1.76 (V1 1.39) · 2배는 투자금 대비 MDD −32% · 1배는 투자 금액 700 USDT 이상, 300 ~ 500 USDT면 2배 권장(최소 주문 금액)' },
 	aiscalp: { leverage: 1, compound: false, why: '6년 연구(2021-01 ~ 2026-12, 1분봉): 1배·복리 OFF +180.8% · 승률 82.7% (404건) · MDD 투자금 대비 −20.9% · 고점 대비 −12.4% · 학습 +146.7% / 검증 +34.1% · 2배는 투자금 대비 MDD −41.7%' },
 	aixag: { leverage: 5, compound: false, why: '7년 연구: 5배·복리 OFF +295% (MDD −9.0%, 샤프 2.02) · 8개 슬리브가 투자 금액을 비중대로 나눠 쓰므로 5배여도 슬리브마다 자기 몫 × 5배까지만 · 복리 ON은 낙폭이 커짐(3배 ON MDD −17%) · 투자 금액 × 레버리지 2,000 USDT 이상 권장(최소 주문 금액)' },
 };
@@ -39,9 +40,10 @@ const altSlotOptions = (max, def) => { $('altSlots').innerHTML = Array.from({ le
 altSlotOptions(20, ALT_SLOT_DEFAULT);
 const ALT_SLOT_DEFAULT11 = 10; // V1.1: 최대 10종목 기준으로 연구
 const ALT_SLOT_DEFAULT12 = 20; // V1.2: 최대 20종목(롱 12 · 숏 8) 기준으로 연구
+const isV1Strategy = strategy => strategy === 'aiv1' || strategy === 'aiv1p'; // AI 내멋대로 전략 V1 · V1.1 (V1.1 = 과열 감산 + 5일 뒤 절반 익절, 나머지 규칙 같음)
 function toggleAltFields(strategy) {
 	const alt = isAltStrategy(strategy);
-	$('symbolField').hidden = alt || strategy === 'aiv1' || strategy === 'aiscalp'; // AI 내멋대로 전략 V1: 거래대금 상위 16종목을 날마다 자동 선택 (최대 6종목 고정) · AI 초단타: XRP · SOL 고정
+	$('symbolField').hidden = alt || isV1Strategy(strategy) || strategy === 'aiscalp'; // AI 내멋대로 전략 V1 · V1.1: 거래대금 상위 16종목을 날마다 자동 선택 (최대 6종목 고정) · AI 초단타: XRP · SOL 고정
 	$('altSlotsField').hidden = !alt;
 	if (!alt) return;
 	if (strategy === 'ai3alt') return altSlotOptions(ALT_AI3.slots, ALT_AI3.slots); // AI3: 최대 5종목까지만 (기본 5)
@@ -51,20 +53,20 @@ function toggleAltFields(strategy) {
 $('strategy').addEventListener('change', () => {
 	const strategy = $('strategy').value;
 	applyRecommended(strategy); toggleAltFields(strategy);
-	const hourlyOnly = strategy === 'turtle3' || strategy === 'ai1' || strategy === 'ai2' || strategy === 'ai2k' || strategy === 'ai2b' || strategy === 'ai2e' || strategy === 'aixag' || strategy === 'aiv1' || isAltStrategy(strategy);
+	const hourlyOnly = strategy === 'turtle3' || strategy === 'ai1' || strategy === 'ai2' || strategy === 'ai2k' || strategy === 'ai2b' || strategy === 'ai2e' || strategy === 'aixag' || isV1Strategy(strategy) || isAltStrategy(strategy);
 	$('interval').disabled = hourlyOnly || strategy === 'turtle' || strategy === 'aiscalp';
 	if (hourlyOnly) $('interval').value = '1h';
 	if (strategy === 'aiscalp') $('interval').value = '1m'; // AI 초단타: 1분봉 전용 (XRP · SOL)
 	else if ($('interval').value === '1m') $('interval').value = '1h'; // 1분봉은 AI 초단타 전용 (다른 전략은 1분봉 데이터가 너무 많음)
 	if (strategy === 'turtle') { $('interval').value = TURTLE12_PARAMS.interval; $('symbol').value = TURTLE12_SYMBOL; } // 터틀 VER1.2: BTC 30분봉 기준 (종목은 바꿀 수 있음)
-	$('symbol').disabled = isAltStrategy(strategy) || strategy === 'aiv1' || strategy === 'aiscalp'; // 다종목 전략: 거래량 상위 종목을 자동 선택
+	$('symbol').disabled = isAltStrategy(strategy) || isV1Strategy(strategy) || strategy === 'aiscalp'; // 다종목 전략: 거래량 상위 종목을 자동 선택
 	if (strategy === 'ai1') $('symbol').value = AI1_SYMBOL; // 선택 시 SOXLB 로 맞춤 (이후 직접 변경 가능)
 	if (strategy === 'ai2') $('symbol').value = AI2_SYMBOL;
 	if (strategy === 'ai2k') $('symbol').value = AI2K_SYMBOL;
 	if (strategy === 'ai2b') $('symbol').value = AI2B_SYMBOL; // AI전략2 (BTC): BTCUSDT 1시간봉 기준 (종목은 바꿀 수 있음)
 	if (strategy === 'ai2e') $('symbol').value = AI2E_SYMBOL; // AI전략2 (ETH): ETHUSDT 1시간봉 기준
 	if (strategy === 'aixag') $('symbol').value = XAG_SYMBOL; // AI전략(XAG): XAGUSDT(은) 1시간봉 기준
-	if (!['turtle', 'aiHighWin', 'turtle2', 'turtle3', 'turtleSupplement1', 'turtleSupplement2', 'ai1', 'ai2', 'ai2k', 'ai2b', 'ai2e', 'aixag', 'aiv1', 'aiscalp', 'altTrend', 'altTrend11', 'altTrend12', 'ai3alt'].includes(strategy)) return;
+	if (!['turtle', 'aiHighWin', 'turtle2', 'turtle3', 'turtleSupplement1', 'turtleSupplement2', 'ai1', 'ai2', 'ai2k', 'ai2b', 'ai2e', 'aixag', 'aiv1', 'aiv1p', 'aiscalp', 'altTrend', 'altTrend11', 'altTrend12', 'ai3alt'].includes(strategy)) return;
 	const end = new Date();
 	const start = new Date(end);
 	start.setFullYear(start.getFullYear() - (strategy === 'turtle' ? 5 : strategy === 'ai2b' || strategy === 'ai2e' || strategy === 'aixag' ? 7 : 1)); // 터틀 VER1.2 는 최적화한 5년, AI전략2 (BTC · ETH) · AI전략(XAG) 는 연구한 7년 구간
@@ -1894,10 +1896,13 @@ async function runAltBacktest({ start, end, commission, leverage, fundingMode, c
 // 진입(롱만): BTC 종가 > EMA1000 일 때, 1시간봉 종가 > 직전 240봉 최고가 · 종가 > EMA2000 → 다음 봉 시가 · 우선순위 30일 모멘텀 ÷ 변동성
 // 청산: 진입가 − 4×ATR24 손절 → 봉 마감마다 최고가 − 12×ATR24 로 따라 올림 · BTC 종가 ≤ EMA1000 이면 전부 청산 · 최대 6종목
 const V1 = { top: 16, minAgeDays: 365, volDays: 30, breakout: 240, ema: 2000, emaWin: 6000, btcEma: 1000, atrN: 24, prioN: 720,
-	stop: 4, trail: 12, risk: 0.005, capPos: 0.5, slots: 6, maxExLev: 10, maxMult: 3, regime: 'BTCUSDT' };
+	stop: 4, trail: 12, risk: 0.005, capPos: 0.5, slots: 6, maxExLev: 10, maxMult: 3, regime: 'BTCUSDT',
+	// 개선판 (aiv1 과 같은 값): EL = 직전 완전한 UTC 일봉 과열(종가/20일 평균 - 1 > 20%) · 거래대금 급증(5일/50일 평균 > 1) 이면 각각 위험 ×0.5
+	// 절반 익절 = 진입 120봉 뒤 첫 이익 마감(종가 > 진입가) → 다음 봉 시가 절반 매도 → 손절을 진입가로
+	elSma: 20, elExt: 0.2, elVolShort: 5, elVolLong: 50, elCut: 0.5, partBars: 120, partFrac: 0.5 };
 const V1_NEED_BARS = V1.emaWin + 1; // 판단 봉 포함 필요한 1시간봉 수
 const V1_EXCLUDED_BASES = new Set(['USDC', 'FDUSD', 'BUSD', 'TUSD', 'USDP', 'DAI', 'USDE', 'USD1', 'RLUSD', 'BFUSD', 'XAU', 'XAG', 'PAXG', 'XAUT', 'EUR', 'GBP', 'XPT', 'XPD']);
-const V1_REASON = { stop: 'ATR 손절', trail: '추적 손절', regime: 'BTC 약세 전환 청산' };
+const V1_REASON = { stop: 'ATR 손절', trail: '추적 손절', regime: 'BTC 약세 전환 청산', be: '본전 손절', partTag: ' (절반 익절 후)' };
 function v1Eligible(info) { // aiv1.eligible: BTC · ETH 포함 (스테이블코인 · 금은 토큰 · 특수 문자 종목 제외)
 	return info.contractType === 'PERPETUAL' && info.quoteAsset === 'USDT' && info.status === 'TRADING' && (info.underlyingType ?? 'COIN') === 'COIN'
 		&& !V1_EXCLUDED_BASES.has(info.baseAsset) && /^[A-Z0-9]+$/.test(info.symbol ?? '');
@@ -1977,32 +1982,94 @@ function v1RegimeAt(btc, t) { // BTC 국면: 1 (종가 > EMA1000) / -1 (이하) 
 	if (!altNz(e)) return 0;
 	return btc[t] > e ? 1 : -1;
 }
-function v1Size(base, mult, atr, px) { // [포지션 금액, 손절 거리]: 위험 = base × 0.5% × 배수, 최대 base × 50% × 배수
+function v1Size(base, mult, atr, px, w = 1) { // [포지션 금액, 손절 거리]: 위험 = base × 0.5% × 배수 × w(EL 배수, 끄면 1), 최대 base × 50% × 배수
 	const dist = V1.stop * atr;
-	const ntl = base * V1.risk * mult * px / dist;
+	const ntl = base * V1.risk * mult * w * px / dist;
 	return [Math.min(ntl, base * V1.capPos * mult), dist];
+}
+function v1DailyBars(t0, c, q) { // aiv1.daily_bars: [[UTC 날 시작, 그날 마지막 종가, 그날 거래대금 합]] — 24개 1시간봉이 모두 있는 날만 (t0 = 배열 0번 봉 시각)
+	const out = [];
+	let cur = null, n = 0, qs = 0, last = null;
+	for (let i = 0; i < c.length; i++) {
+		const d = Math.floor((t0 + i * HOUR) / DAY);
+		if (d !== cur) { if (cur !== null && n === 24) out.push([cur * DAY, last, qs]); cur = d; n = 0; qs = 0; last = null; }
+		if (altNz(c[i])) { n++; qs += altNz(q[i]) ? q[i] : 0; last = c[i]; }
+	}
+	if (cur !== null && n === 24) out.push([cur * DAY, last, qs]);
+	return out;
+}
+function v1ElWeight(days, index, tClose, since) { // aiv1.el_weight: EL 진입 크기 배수 (1 · 0.5 · 0.25), since 이전에 시작한 날은 안 씀
+	const k = index.get((Math.floor(tClose / DAY) - 1) * DAY);
+	if (k === undefined) return 1;
+	let lo = 0;
+	while (lo <= k && days[lo][0] < since) lo++;
+	let w = 1;
+	const n1 = V1.elSma;
+	if (k - n1 + 1 >= lo) {
+		let m = 0;
+		for (let j = k - n1 + 1; j <= k; j++) m += days[j][1];
+		m /= n1;
+		if (days[k][1] / m - 1 > V1.elExt) w *= V1.elCut;
+	}
+	const ns = V1.elVolShort, nl = V1.elVolLong;
+	if (k - nl + 1 >= lo) {
+		let vs = 0, vl = 0;
+		for (let j = k - ns + 1; j <= k; j++) vs += days[j][2];
+		for (let j = k - nl + 1; j <= k; j++) vl += days[j][2];
+		vs /= ns; vl /= nl;
+		if (vl > 0 && vs / vl > 1) w *= V1.elCut;
+	}
+	return w;
+}
+function v1El(P, s, t) { // aiv1.Grid.el: 봉 t 마감 진입의 EL 배수 (거래대금 q 가 없으면 1) — 실거래 6001봉 창 안의 날만
+	const d = P.data[s];
+	if (!d || !d.q) return 1;
+	if (!d.days) { d.days = v1DailyBars(P.gridStart + d.off * HOUR, d.c, d.q); d.dayIndex = new Map(d.days.map((x, k) => [x[0], k])); }
+	return v1ElWeight(d.days, d.dayIndex, P.times[t] + HOUR, P.times[t] - (V1_NEED_BARS - 1) * HOUR);
+}
+function v1PartQty(q, px, flt) { // aiv1.part_qty: 절반 익절 수량 (거래소 단위로 내림). 절반 · 남는 수량이 최소 주문 미만이면 0 = 생략
+	const want = q * V1.partFrac;
+	if (!flt) return want;
+	const qs = altOrderQty(want * px, px, flt);
+	return qs <= 0 || q - qs < Number(flt.minQty) - 1e-12 ? 0 : qs;
+}
+function v1StopReason(Q, atClose = false) { // aiv1.stop_reason
+	if (Q.be && Q.stop === Q.e) return V1_REASON.be;
+	if (atClose) return V1_REASON.trail;
+	return Q.trailed ? V1_REASON.trail : V1_REASON.stop;
 }
 const v1ExLev = (dist, px) => Math.max(1, Math.min(V1.maxExLev, Math.floor(px / (2 * dist)))); // 격리 레버리지: 청산 거리 ≥ 손절 거리 × 2
 // P: {symbols, data: [{off, o, h, l, c, hm, fund}], T, times, gridStart, btc, filters} — 종목 배열은 격자 번호 off 부터 (aiv1.Grid 와 같은 값)
 const v1At = (d, arr, t) => { const i = t - d.off; return i >= 0 && i < arr.length ? arr[i] : NaN; };
 function v1SignalSym(d, t) { const i = t - d.off; return i >= 0 && i < d.c.length ? v1Signal(d, i) : null; }
-function v1Simulate(P, t0, t1, capital, universe, { mult = 1, fee = 0.0005, compound = false, slip = 0, closeAtEnd = true } = {}) {
+function v1Simulate(P, t0, t1, capital, universe, { mult = 1, fee = 0.0005, compound = false, slip = 0, closeAtEnd = true, el = false, part = false } = {}) {
 	const { data, symbols, times } = P;
 	let cash = capital, pos = [], pending = [], exits = [], fundingTotal = 0;
-	const trades = [], equityCurve = [], minOrder = { need: [], skipped: 0, noRule: 0, cashShort: 0 }, lastSkip = new Map();
+	const trades = [], equityCurve = [], minOrder = { need: [], skipped: 0, noRule: 0, cashShort: 0, partSkipped: 0 }, lastSkip = new Map();
 	const fill = (px, side) => side === 1 ? px * (1 + slip) : px * (1 - slip);
 	const payFunding = (Q, t, px) => {
 		const fr = data[Q.s].fund ? data[Q.s].fund.get(t) : undefined;
 		if (fr && Q.t < t) { const pay = Q.q * px * fr; cash -= pay; Q.pnl -= pay; Q.fund += pay; fundingTotal += pay; }
 	};
+	const takePart = (Q, t, price) => { // 절반 익절 (시가 시장가) → 손절을 진입가로. 최소 주문 미만이면 생략 (전량 유지 · 본전 손절 없음)
+		Q.psch = false; Q.pdone = true;
+		const px = fill(price, -1), flt = P.filters ? P.filters[Q.s] : null, qs = v1PartQty(Q.q, px, flt);
+		if (qs <= 0) { minOrder.partSkipped++; return; }
+		const g = (px - Q.e) * qs - qs * px * fee;
+		cash += g; Q.pnl += g; Q.fees += qs * px * fee;
+		Q.ntl *= (Q.q - qs) / Q.q; Q.q -= qs;
+		Q.part = { bar: t, time: times[t], price: px, ref: price, qty: qs };
+		if (Q.e > Q.stop) { Q.stop = Q.e; Q.be = true; }
+	};
 	const close = (Q, t, price, why) => {
+		if (Q.part) why += V1_REASON.partTag;
 		const px = fill(price, -1);
 		const g = (px - Q.e) * Q.q - Q.q * px * fee;
 		cash += g; Q.pnl += g; Q.fees += Q.q * px * fee;
 		trades.push({ symbol: symbols[Q.s], s: Q.s, entryTime: times[Q.t], signalTime: times[Q.t - 1], exitTime: times[t], entryBar: Q.t, exitBar: t,
-			side: '롱', d: 1, entry: Q.e, entryRef: Q.ref, exit: px, exitRef: price, qty: Q.q, notional: Q.ntl,
+			side: '롱', d: 1, entry: Q.e, entryRef: Q.ref, exit: px, exitRef: price, qty: Q.q0, qtyExit: Q.q, notional: Q.ntl,
 			reason: `[${symbols[Q.s].replace(/USDT$/, '')}] ${why}`, why, pnl: Q.pnl, funding: Q.fund, fees: Q.fees,
-			stop: Q.stop0, stopLast: Q.stop, lev: Q.lev, prio: Q.prio, atr: Q.a });
+			stop: Q.stop0, stopLast: Q.stop, lev: Q.lev, prio: Q.prio, atr: Q.a, w: Q.w, qty0: Q.q0, partial: Q.part || null });
 	};
 	let t = t0;
 	for (; t < t1; t++) {
@@ -2015,15 +2082,21 @@ function v1Simulate(P, t0, t1, capital, universe, { mult = 1, fee = 0.0005, comp
 			const gone = new Set(exits.map(x => x[0]));
 			pos = pos.filter(Q => !gone.has(Q)); exits = [];
 		}
+		// 1b) 직전 봉 마감에 정한 절반 익절 → 이 봉 시가 (시가가 이미 손절가 이하면 거래소 손절이 먼저 = 아래 봉 안 손절에서 전량 청산)
+		for (const Q of pos) {
+			if (!Q.psch) continue;
+			const o = v1At(data[Q.s], data[Q.s].o, t);
+			if (altNz(o) && o > Q.stop) { payFunding(Q, t, o); Q.fbar = t; takePart(Q, t, o); }
+		}
 		// 2) 직전 봉 마감에 고른 진입 → 이 봉 시가
 		if (pending.length) {
 			const eqNow = cash + pos.reduce((sum, Q) => sum + (Q.last - Q.e) * Q.q, 0);
 			const base = compound ? Math.max(0, eqNow) : capital;
-			for (const [prio, s, atr] of pending) {
+			for (const [prio, s, atr, w] of pending) {
 				const d = data[s], o = v1At(d, d.o, t);
 				if (!altNz(o)) continue;
 				const pre = fill(o, 1), px = fill(o, 1); // 수량 계산 가격 · 진입가
-				let [ntl, dist] = v1Size(base, mult, atr, pre);
+				let [ntl, dist] = v1Size(base, mult, atr, pre, w);
 				const want = ntl, lev = v1ExLev(dist, pre);
 				const avail = cash - pos.reduce((sum, Q) => sum + Q.ntl / Q.lev, 0);
 				ntl = Math.min(ntl, Math.max(0, avail) * lev);
@@ -2043,7 +2116,7 @@ function v1Simulate(P, t0, t1, capital, universe, { mult = 1, fee = 0.0005, comp
 				if (P.filters) ntl = q * px;
 				cash -= ntl * fee;
 				const stop = px - dist;
-				pos.push({ s, e: px, ref: o, q, ntl, lev, stop, stop0: stop, trailed: false, ext: px, t, a: atr, prio, pnl: -ntl * fee, fees: ntl * fee, fund: 0, last: px });
+				pos.push({ s, e: px, ref: o, q, q0: q, ntl, lev, stop, stop0: stop, trailed: false, ext: px, t, a: atr, prio, pnl: -ntl * fee, fees: ntl * fee, fund: 0, last: px, w });
 			}
 			pending = [];
 		}
@@ -2052,12 +2125,14 @@ function v1Simulate(P, t0, t1, capital, universe, { mult = 1, fee = 0.0005, comp
 		for (const Q of pos) {
 			const d = data[Q.s], o = v1At(d, d.o, t), h = v1At(d, d.h, t), l = v1At(d, d.l, t), c = v1At(d, d.c, t);
 			if (!altNz(c)) { keep.push(Q); continue; }
-			payFunding(Q, t, o);
-			if (l <= Q.stop) { close(Q, t, Math.min(o, Q.stop), Q.trailed ? V1_REASON.trail : V1_REASON.stop); continue; }
+			if (Q.fbar !== t) payFunding(Q, t, o);
+			if (l <= Q.stop) { close(Q, t, Math.min(o, Q.stop), v1StopReason(Q)); continue; }
 			if (h > Q.ext) Q.ext = h;
 			const i = t - d.off, a = v1AtrAt(d.h, d.l, d.c, i);
 			if (!Number.isNaN(a)) { const ts = Q.ext - V1.trail * a; if (ts > Q.stop) { Q.stop = ts; Q.trailed = true; } }
-			Q.last = c; keep.push(Q);
+			Q.last = c;
+			if (part && !Q.pdone && t - Q.t >= V1.partBars && c > Q.e) Q.psch = true;
+			keep.push(Q);
 		}
 		pos = keep;
 		const unreal = pos.reduce((sum, Q) => sum + (Q.last - Q.e) * Q.q, 0);
@@ -2066,7 +2141,7 @@ function v1Simulate(P, t0, t1, capital, universe, { mult = 1, fee = 0.0005, comp
 		// 4) 봉 마감 판단: 국면 → 청산 · 추적 손절가를 이미 지난 마감 → 청산 · 새 진입
 		const reg = v1RegimeAt(P.btc, t);
 		if (reg === -1) exits = pos.map(Q => [Q, V1_REASON.regime]);
-		else exits = pos.filter(Q => { const c = v1At(data[Q.s], data[Q.s].c, t); return altNz(c) && c <= Q.stop; }).map(Q => [Q, V1_REASON.trail]);
+		else exits = pos.filter(Q => { const c = v1At(data[Q.s], data[Q.s].c, t); return altNz(c) && c <= Q.stop; }).map(Q => [Q, v1StopReason(Q, true)]);
 		if (reg !== 1) continue;
 		const held = new Set(pos.map(Q => Q.s)), free = V1.slots - (pos.length - exits.length);
 		if (free <= 0) continue;
@@ -2077,11 +2152,11 @@ function v1Simulate(P, t0, t1, capital, universe, { mult = 1, fee = 0.0005, comp
 			if (x) cands.push([x.prio, s, x.atr]);
 		}
 		cands.sort((a, b) => (b[0] - a[0]) || (symbols[a[1]] < symbols[b[1]] ? -1 : symbols[a[1]] > symbols[b[1]] ? 1 : 0));
-		pending = cands.slice(0, free);
+		pending = cands.slice(0, free).map(([p, s, a]) => [p, s, a, el ? v1El(P, s, t) : 1]);
 	}
 	const openAtEnd = pos.length, open = [];
 	if (closeAtEnd) { for (const Q of pos) close(Q, t1 - 1, Q.last, '기간 종료'); pos = []; }
-	for (const Q of pos) open.push({ symbol: symbols[Q.s], entryTime: times[Q.t], entry: Q.e, qty: Q.q, stop: Q.stop, mark: Q.last, unrealized: (Q.last - Q.e) * Q.q, pnl: Q.pnl + (Q.last - Q.e) * Q.q, lev: Q.lev });
+	for (const Q of pos) open.push({ symbol: symbols[Q.s], entryTime: times[Q.t], entry: Q.e, qty: Q.q0, qtyNow: Q.q, partial: Q.part || null, w: Q.w, stop: Q.stop, mark: Q.last, unrealized: (Q.last - Q.e) * Q.q, pnl: Q.pnl + (Q.last - Q.e) * Q.q, lev: Q.lev });
 	const finalEquity = cash + pos.reduce((sum, Q) => sum + (Q.last - Q.e) * Q.q, 0);
 	return { initial: capital, finalEquity, equityCurve, trades, open, fundingTotal, openAtEnd, liquidations: 0, halted: false, minOrder };
 }
@@ -2117,9 +2192,9 @@ function v1Prepare(symbols, hourly, first, gridStart, gridEnd) { // 격자 [grid
 	for (let t = 0; t < T; t++) times[t] = gridStart + t * HOUR;
 	const data = symbols.map((symbol, k) => {
 		const from = Math.max(gridStart, first.get(symbol) * DAY - V1_NEED_BARS * HOUR), off = Math.round((from - gridStart) / HOUR), n = T - off;
-		const mk = () => new Float64Array(n).fill(NaN), o = mk(), h = mk(), l = mk(), c = mk();
-		for (const row of hourly[k]) { const i = Math.round((row.time - from) / HOUR); if (i < 0 || i >= n || row.time - from !== i * HOUR) continue; o[i] = row.open; h[i] = row.high; l[i] = row.low; c[i] = row.close; }
-		return { off, o, h, l, c, hm: v1HighMax(h), fund: null };
+		const mk = () => new Float64Array(n).fill(NaN), o = mk(), h = mk(), l = mk(), c = mk(), q = mk();
+		for (const row of hourly[k]) { const i = Math.round((row.time - from) / HOUR); if (i < 0 || i >= n || row.time - from !== i * HOUR) continue; o[i] = row.open; h[i] = row.high; l[i] = row.low; c[i] = row.close; q[i] = row.quoteVolume ?? NaN; }
+		return { off, o, h, l, c, q, hm: v1HighMax(h), fund: null };
 	});
 	return { symbols, data, T, times, gridStart };
 }
@@ -2130,7 +2205,7 @@ function v1SetFunding(P, eventsBySymbol) { // 펀딩 시각 이후 첫 봉 시�
 		d.fund = m;
 	});
 }
-async function runV1Backtest({ start, end, commission, leverage, fundingMode, capital, compound }) {
+async function runV1Backtest({ start, end, commission, leverage, fundingMode, capital, compound, improved = false }) {
 	const progress = text => setStatus(text, true);
 	const startMs = Math.floor(start.getTime() / DAY) * DAY;
 	const gridEnd = Math.min(Math.floor(end.getTime() / HOUR) * HOUR, Math.floor(Date.now() / HOUR) * HOUR - HOUR); // 마감된 봉까지만
@@ -2149,7 +2224,7 @@ async function runV1Backtest({ start, end, commission, leverage, fundingMode, ca
 	for (const row of btcRows) { const t = Math.round((row.time - gridStart) / HOUR); if (t >= 0 && t < P.T) P.btc[t] = row.close; }
 	const index = new Map(U.symbols.map((symbol, k) => [symbol, k]));
 	const universe = new Map([...U.byDay].map(([day, list]) => [day, list.map(symbol => index.get(symbol))]));
-	const sim = () => v1Simulate(P, t0, P.T, capital, universe, { mult, fee: commission, compound });
+	const sim = () => v1Simulate(P, t0, P.T, capital, universe, { mult, fee: commission, compound, el: improved, part: improved });
 	let result, fundingLabel = '펀딩비 미반영';
 	if (fundingMode === 'off') result = sim();
 	else if (fundingMode !== 'actual') {
@@ -2197,7 +2272,7 @@ async function runV1Backtest({ start, end, commission, leverage, fundingMode, ca
 		fundingLabel = `실제 펀딩비 (거래 종목 ${traded.size}개의 보유 구간, 조회 ${fetched}회${missing ? `, ${missing}개 종목 일부 구간은 조회 실패로 고정 0.01%` : ''})`;
 	}
 	const stats = runStats(result), money = value => `${value >= 0 ? '+' : '-'}$${Math.abs(value).toFixed(2)}`;
-	const why = k => { const list = result.trades.filter(trade => trade.why === k); return `${k} ${list.length}건 ${money(list.reduce((sum, trade) => sum + trade.pnl, 0))}`; };
+	const why = k => { const list = result.trades.filter(trade => trade.why.replace(V1_REASON.partTag, '') === k); return `${k} ${list.length}건 ${money(list.reduce((sum, trade) => sum + trade.pnl, 0))}`; };
 	const avgHold = result.trades.length ? result.trades.reduce((sum, trade) => sum + (trade.exitBar - trade.entryBar + 1), 0) / result.trades.length : 0;
 	const uniqueSymbols = new Set(result.trades.map(trade => trade.symbol)).size;
 	const levs = result.trades.map(trade => trade.lev).sort((a, b) => a - b), medLev = levs.length ? levs[Math.floor(levs.length / 2)] : null;
@@ -2207,9 +2282,11 @@ async function runV1Backtest({ start, end, commission, leverage, fundingMode, ca
 		`진입(롱만): 1시간봉 종가 > 직전 ${V1.breakout}봉(10일) 최고가 · 종가 > EMA${V1.ema} → 다음 봉 시가 · 후보가 많으면 30일 모멘텀 ÷ 변동성 큰 순 · 동시 보유 최대 ${V1.slots}종목 / ` +
 		`수량: 손절에 걸리면 ${baseText}의 ${(V1.risk * 100 * mult).toFixed(1)}%를 잃도록 (손절 거리 ${V1.stop}×ATR24) · 종목당 최대 ${baseText}의 ${V1.capPos * 100 * mult}% / ` +
 		`청산: 진입가 − ${V1.stop}×ATR 손절 → 봉 마감마다 진입 후 최고가 − ${V1.trail}×ATR 로 따라 올림(내리지 않음) · 익절 없음 / ` +
-		`거래소 마진: 격리 · 종목 레버리지는 손절 거리의 2배 밖에 청산가가 오도록 자동(1~${V1.maxExLev}배)`;
-	const validationText = `AI 내멋대로 전략 V1 (대형 코인 추세 돌파 포트폴리오 · 롱 전용) · 투자 금액 $${fmtUsd(capital)} · 위험 배수 ${mult}배(레버리지 설정) · 감시 종목 누적 ${U.symbols.length}개 (선물 ${U.eligibleCount}종목 중). ${rules}. ` +
-		`결과: ${why(V1_REASON.trail)} · ${why(V1_REASON.stop)} · ${why(V1_REASON.regime)} · 거래 종목 ${uniqueSymbols}개 · 평균 보유 ${avgHold.toFixed(1)}시간${medLev ? ` · 거래소 레버리지 중앙값 ${medLev}배` : ''}${result.openAtEnd ? ` · 기간 종료 시 보유 ${result.openAtEnd}건은 종가 청산` : ''}. ` +
+		`거래소 마진: 격리 · 종목 레버리지는 손절 거리의 2배 밖에 청산가가 오도록 자동(1~${V1.maxExLev}배)` +
+		(improved ? ` / V1.1 과열 감산: 직전에 끝난 UTC 하루(1시간봉 24개 모두 있는 날) 종가 ÷ ${V1.elSma}일 평균 − 1 > ${V1.elExt * 100}% 이면 ×${V1.elCut}, 최근 ${V1.elVolShort}일 ÷ ${V1.elVolLong}일 평균 거래대금 > 1 이면 ×${V1.elCut} (위험에 곱함) / ` +
+			`V1.1 절반 익절: 진입 ${V1.partBars}봉(5일) 뒤 처음으로 종가 > 진입가로 마감하면 다음 봉 시가에 절반 매도 → 손절을 진입가로 (${V1_REASON.be}). 절반 또는 남는 수량이 최소 주문 미만이면 생략` : '');
+	const validationText = `AI 내멋대로 전략 ${improved ? 'V1.1 (대형 코인 추세 돌파 포트폴리오 · 과열 감산 · 5일 뒤 절반 익절' : 'V1 (대형 코인 추세 돌파 포트폴리오'} · 롱 전용) · 투자 금액 $${fmtUsd(capital)} · 위험 배수 ${mult}배(레버리지 설정) · 감시 종목 누적 ${U.symbols.length}개 (선물 ${U.eligibleCount}종목 중). ${rules}. ` +
+		`결과: ${why(V1_REASON.trail)} · ${why(V1_REASON.stop)} · ${why(V1_REASON.regime)}${improved ? ` · ${why(V1_REASON.be)} · 절반 익절 ${result.trades.filter(trade => trade.partial).length}건${result.minOrder && result.minOrder.partSkipped ? ` (최소 주문 미만 생략 ${result.minOrder.partSkipped}건)` : ''}` : ''} · 거래 종목 ${uniqueSymbols}개 · 평균 보유 ${avgHold.toFixed(1)}시간${medLev ? ` · 거래소 레버리지 중앙값 ${medLev}배` : ''}${result.openAtEnd ? ` · 기간 종료 시 보유 ${result.openAtEnd}건은 종가 청산` : ''}. ` +
 		`${fundingLabel} · 펀딩비 순${result.fundingTotal >= 0 ? '지불' : '수령'} ${money(-result.fundingTotal)}. 복리 ${compound ? 'ON' : 'OFF'}. ` +
 		`수량은 실거래처럼 거래소 시장가 수량 단위로 내리고 최소 주문 금액 미만이면 진입하지 않습니다(현재 거래소 규칙 기준). 실거래(SIKJIN Real Trader)도 같은 규칙 · 같은 계산식입니다. 현재 상장 중인 선물만 받을 수 있어 기간 중 상장 폐지된 종목은 빠져 있습니다(생존 편향).`;
 	const rowsBySymbol = new Map();
@@ -2720,16 +2797,17 @@ async function runBacktest() {
 		INITIAL_EQUITY=capital;$('profitLabel').textContent=`$${fmtUsd(capital)} 기준 수익금`;
 		if(!symbol||end<=start)throw new Error('종목과 기간을 확인하세요.');
 		if(!directions.long&&!directions.short)throw new Error('LONG 또는 SHORT 중 하나는 ON으로 선택하세요.');
-		if($('strategy').value==='aiv1'){ // AI 내멋대로 전략 V1: 날마다 거래대금 상위 16종목 · 최대 6종목 · 롱 전용
+		if(isV1Strategy($('strategy').value)){ // AI 내멋대로 전략 V1 · V1.1: 날마다 거래대금 상위 16종목 · 최대 6종목 · 롱 전용
+			const improved=$('strategy').value==='aiv1p'; // V1.1: 과열 감산(EL) + 5일 뒤 절반 익절
 			if(interval!=='1h')throw new Error('AI 내멋대로 전략 V1 은 1시간봉 전용입니다.');
-			const v1=await runV1Backtest({start,end,commission,leverage,fundingMode:$('funding').value,capital,compound});
+			const v1=await runV1Backtest({start,end,commission,leverage,fundingMode:$('funding').value,capital,compound,improved});
 			statsForResult(v1.result);renderTrades(v1.result.trades);
 			const chartSymbol=v1.result.trades.length?v1.result.trades[v1.result.trades.length-1].symbol:null;
 			if(chartSymbol)loadTradeChart(v1.rowsBySymbol.get(chartSymbol),v1.result.trades,{symbol:chartSymbol,rowsBySymbol:v1.rowsBySymbol});
-			$('periodLabel').textContent=`감시 종목 누적 ${v1.candidates}개 · 1h · 투자 금액 $${fmtUsd(capital)} · 위험 배수 ${v1.mult}배 · 최대 ${V1.slots}종목 · 롱 전용 · 복리 ${compound?'ON':'OFF'}`;
+			$('periodLabel').textContent=`감시 종목 누적 ${v1.candidates}개 · 1h · 투자 금액 $${fmtUsd(capital)} · 위험 배수 ${v1.mult}배 · 최대 ${V1.slots}종목 · 롱 전용${improved?' · 과열 감산 · 5일 뒤 절반 익절':''} · 복리 ${compound?'ON':'OFF'}`;
 			$('strategyNote').hidden=false;$('strategyNote').textContent=v1.validationText;
 			renderMinCapNote(v1.result,null,{capital,leverage,compound,alt:true,slots:V1.slots,v1:true}); // 실거래 최소 투자 금액 (종목마다 바이낸스 최소 주문)
-			setStatus(`감시 종목 ${v1.candidates}개 백테스트 완료 · 거래 ${v1.result.trades.length}건`,true);
+			setStatus(`감시 종목 ${v1.candidates}개 백테스트 완료 · 거래 ${v1.result.trades.length}건${improved?` · 절반 익절 ${v1.result.trades.filter(trade=>trade.partial).length+v1.result.open.filter(p=>p.partial).length}건`:''}`,true);
 			return;
 		}
 		if($('strategy').value==='aiscalp'){ // AI 초단타 전략: XRP · SOL 1분봉 급락 반등 · 롱 전용
@@ -3680,6 +3758,65 @@ const STRATEGY_GUIDES = {
 				'<b>연구 계산 = 구현</b>: 2023 ~ 2024년 연구용 계산과 파이썬 기준 구현(aiv1.py)의 거래 319건이 모두 같은 종목 · 같은 진입 봉이었습니다.',
 				'<b>시뮬레이터(이 앱) = 파이썬 기준 구현</b>: 2024-01 ~ 2024-06 고정 데이터(284종목 일봉 · 40종목 1시간봉 · 실제 펀딩비)로 배수 1 · 2 · 3, 복리 ON/OFF, 거래소 수량 단위, 투자 금액 30 ~ 1,000 USDT, 미끄러짐 8가지를 돌려 감시 종목(182일)과 모든 거래의 진입 · 청산 시각, 가격, 수량, 손익이 완전히 같았습니다.',
 				'<b>실거래 엔진 = 시뮬레이터</b>: 실거래 엔진(engine.py)을 가상 거래소에 연결해 2024-01 ~ 03 90일을 한 봉씩 재생했습니다. 배수 1 · 2 · 3, 복리 ON/OFF, 거래소 수량 단위, 투자 금액 100 · 1,000 USDT 4가지 설정에서 매일 고른 감시 16종목(90일)과 모든 거래의 종목 · 진입 · 청산 시각 · 가격 · 사유(ATR 손절 · 추적 손절 · BTC 약세 전환 청산)가 시뮬레이션과 같았고, 끝에 보유 중인 종목과 거래소 손절 주문 가격도 같았습니다. 실거래 VS 시뮬레이션 비교 화면도 보통 실행 · 늦게 확인한 봉 · 다른 전략 종목 제외 · 실행 중 설정 변경 3가지에서 모든 거래가 짝이 맞고 최종 자산이 같았습니다.',
+			] },
+		],
+	},
+	aiv1p: {
+		title: 'AI 내멋대로 전략 V1.1 (대형 코인 추세 돌파 · 개선판)',
+		tagline: 'V1과 같은 종목 · 같은 진입 신호 · 같은 손절에 두 가지만 더함: 과열 · 거래량 급증 돌파는 작게 진입하고, 진입 5일(120봉) 뒤 첫 이익 마감에 절반을 익절한 뒤 남은 절반의 손절을 진입가로 · 6.5년 연 +31%(1배·복리 OFF) · MDD 투자금 대비 −16.0%(V1 −28.1%) · 샤프 1.76(V1 1.39)',
+		tags: ['V1 개선판', '거래대금 상위 16종목 자동', '1시간봉 전용', '롱만', '과열 · 거래량 급증 감산', '5일 뒤 절반 익절 + 본전 손절', '거래당 위험 0.5%', '레버리지 1배 · 복리 OFF 권장', '두 시대 검증 (2018~2020 · 2020~2026)'],
+		stats: [
+			['6.5년 수익률 (1배·복리 OFF)', '+200% (연 +31%)', 'positive'],
+			['MDD 투자금 대비 / 고점 대비', '−16.0% / −8.2%', 'negative'],
+			['학습 / 검증 기간 (연)', '+29% / +33%'],
+			['샤프 (일간)', '1.76 (V1 1.39)'],
+			['승률 · 손익비', '38.9% · 2.47'],
+			['거래 수', '월 약 9건 (732건 · 절반 익절 236건)'],
+		],
+		lead: 'AI 내멋대로 전략 V1에 유튜브 채널 「월가의 매매노트」 영상 30개를 하나씩 시험해 살아남은 원리 두 가지를 더했습니다. 같은 6.5년(2020-06-01 ~ 2026-12-15, 상장폐지 종목 포함, 수수료 0.05%, 실제 펀딩비) 1배·복리 OFF에서 수익은 <b>+243% → +200%</b>로 조금 줄지만, MDD는 투자금 대비 <b>−28.1% → −16.0%</b>(고점 대비 −15.8% → −8.2%)로 거의 절반이 되고 샤프는 <b>1.39 → 1.76</b>입니다. 같은 낙폭이면 더 벌 수 있어서, 2배(MDD −32%)로 쓰면 V1 1배와 비슷한 낙폭에서 수익은 약 1.6배(+400%)입니다.',
+		sections: [
+			{ title: 'V1과 다른 점 (두 가지만)', items: [
+				'<b>① 과열 감산</b>: 진입 크기(위험 0.5% × 배수)에 배수를 곱합니다. 직전에 끝난 UTC 하루(1시간봉 24개가 모두 있는 날)의 종가가 20일 평균보다 20% 넘게 높으면 ×0.5, 최근 5일 평균 하루 거래대금이 50일 평균보다 크면 ×0.5 → 둘 다면 ×0.25. 진입의 57%는 그대로(×1)입니다.',
+				'<b>② 5일 뒤 절반 익절</b>: 진입 후 120봉(5일)이 지난 뒤 처음으로 1시간봉 종가가 진입가보다 높게 마감하면, 다음 봉 시가(실거래: 마감 직후 시장가)에 절반을 팝니다. 바로 거래소 손절을 진입가로 올리고(<b>본전 손절</b>), 남은 절반은 V1처럼 12×ATR 추적 손절로 끝까지 따라갑니다. 한 포지션에 한 번만 합니다. 절반 또는 남는 수량이 거래소 최소 주문보다 작으면 생략합니다(전량 유지, 본전 손절 없음).',
+				'<b>그대로인 것</b>: 감시 16종목, BTC EMA1000 국면, 240봉 신고가 + EMA2000 진입, 우선순위, 4×ATR 손절, 12×ATR 추적 손절, 최대 6종목, 거래소 레버리지 계산.',
+				'<b>청산 이름</b>: 절반 익절 뒤 청산에는 ‘(절반 익절 후)’가 붙고, 진입가에 걸리면 ‘본전 손절’입니다. 거래 표의 수량은 처음 진입 수량이고, 손익에는 절반 익절 부분이 포함됩니다.',
+			] },
+			{ title: '왜 이렇게 바꿨나 (연구에서 살아남은 것)', items: [
+				'<b>오래 든 포지션은 효율이 떨어짐</b>: 같은 거래를 보유 기간별로 나눠 보면 진입 5일이 지난 부분의 위험 대비 수익이 처음 며칠의 절반 이하였습니다. 설계 이전 시대(2018-07 ~ 2020-06 현물 107종목, 상장폐지 포함)와 메인 시대 모두 같았습니다. 그래서 5일 뒤 절반을 확정하고, 큰 추세의 꼬리는 남은 절반이 따라갑니다(쿨라마기의 ‘며칠 뒤 일부 익절 + 본전 손절’).',
+				'<b>과열 · 거래량 급증 돌파는 나빴음</b>: 올리버 켈의 ‘과열 회피’, 미너비니의 ‘거래량 고갈’ 원리입니다. 무작위로 고른 날에 같은 비율로 줄인 대조 시험보다 두 시대 모두 나았습니다.',
+				'<b>가격 기준 익절과 다름</b>: V1 연구에서 나빴던 것은 +2R 같은 가격 기준 일부 익절입니다. 시간 기준(5일 뒤)은 두 시대 모두 좋아졌고, 가격 기준은 다시 시험해도 메인 시대에서 엇갈렸습니다.',
+				'<b>정직한 한계</b>: 절반 익절은 두 시대 모두 효과가 있었지만(샤프 과거 +0.14 · 메인 +0.17), 과열 감산은 절반 익절과 함께 쓰면 과거 시대에서는 추가 이득이 거의 없고 메인 시대에서만 컸습니다(+0.22).',
+			] },
+			{ title: '6.5년 결과 (수수료 0.05% · 실제 펀딩비)', paras: [
+				'<table style="border-collapse:collapse;margin:6px 0 10px;font-size:13px"><tr><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">레버리지(위험 배수)</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">복리 OFF (MDD 투자금 대비 / 고점 대비)</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">복리 ON (MDD 고점 대비)</th></tr>'
+				+ [['<b>1배</b>', '<b>+200%</b> (−16.0% / −8.2%)', '+508% · 연 +32% (−14.6%)'], ['2배', '+400% (−32.1% / −14.0%)', '+2,600% · 연 +65% (−26.8%)'], ['3배', '+600% (−48.1% / −18.3%)', '+9,345% · 연 +100% (−37.1%)']]
+					.map(([a, b, c]) => `<tr><td style="border:1px solid #d0d7de;padding:3px 8px">${a}</td><td style="border:1px solid #d0d7de;padding:3px 8px">${b}</td><td style="border:1px solid #d0d7de;padding:3px 8px">${c}</td></tr>`).join('') + '</table>',
+				'<table style="border-collapse:collapse;margin:6px 0 10px;font-size:13px"><tr><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">연도 (1배·복리 OFF)</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">수익 (V1)</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">MDD 투자금 대비 (V1)</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">거래 수</th></tr>'
+				+ [['2021', '+55.7% (+71.9%)', '−9.9% (−22.1%)', '144'], ['2022', '+4.8% (+2.7%)', '−8.9% (−11.7%)', '61'], ['2023', '+43.2% (+55.2%)', '−14.1% (−20.9%)', '169'], ['2024', '+37.8% (+63.4%)', '−13.5% (−22.6%)', '155'], ['2025', '+25.5% (+20.4%)', '−16.0% (−20.1%)', '110'], ['2026 (~12-15)', '+33.1% (+29.0%)', '−9.2% (−10.8%)', '93']]
+					.map(([y, r, m, n]) => `<tr><td style="border:1px solid #d0d7de;padding:3px 8px">${y}</td><td style="border:1px solid #d0d7de;padding:3px 8px">${r}</td><td style="border:1px solid #d0d7de;padding:3px 8px">${m}</td><td style="border:1px solid #d0d7de;padding:3px 8px">${n}</td></tr>`).join('') + '</table>',
+				'강한 상승장(2021 · 2023 · 2024)에서는 V1보다 덜 벌고, 약한 해(2022 · 2025 · 2026)에는 더 벌었습니다. 해마다 낙폭은 모든 해에 V1.1이 작습니다.',
+				'12개월씩 굴려 보면(1배·OFF) 중앙값 +31%, 하위 10% +12%(V1 +4%), 가장 나쁜 12개월 −7.6%(V1 −13.3%), 손실인 12개월 구간은 2.8%(V1 5.5%)였습니다. 전 고점을 되찾지 못한 가장 긴 기간은 354일(V1 371일)입니다. 가장 나쁜 하루는 −5.9%(V1 −12.7%)입니다.',
+				'종목별(1배·OFF): ETH +27.7%(69건) · BNB +25.0%(54건) · XRP +23.4%(31건) · BTC +21.9%(74건) · SOL +18.5%(45건) · DOGE +18.3%(26건). 가장 나쁜 종목도 LTC −2.8% · FTM −2.0%로 작습니다.',
+			] },
+			{ title: '과최적화 점검', items: [
+				'<b>두 시대</b>: 규칙은 메인 시대에서 정했지만, 설계 이전 시대(2018-07 ~ 2020-06 바이낸스 현물 107종목, 상장폐지 포함)에서도 샤프 0.95 → 1.10, MDD −14.1% → −7.6%로 좋아졌습니다(개선 폭은 메인보다 작음).',
+				'<b>학습 / 검증</b>: 학습(2020-06 ~ 2023) 연 +29% · 검증(2024 ~ 2026) 연 +33%.',
+				'<b>이웃 값</b>: 감시 종목 8 · 12 · 16 · 20 · 24개 × 두 시대 10칸, 추세 EMA 1000 · 2000 · 3000 × 국면 EMA 500 ~ 2000 15조합 × 두 시대 30칸 모두에서 V1보다 샤프가 높고 MDD가 작았습니다. 과열 기준(이격 15 ~ 30%, 거래대금 비율 0.8 ~ 1.2, 감산 0.5 ~ 0.67) 18조합에서 메인 샤프 1.59 ~ 1.75, 절반 익절 시점 96 ~ 240봉에서도 대부분 개선이었습니다.',
+				'<b>통계 검정</b>: 일간 손익 짝 블록 부트스트랩에서 V1보다 샤프가 높을 확률 메인 100% · 과거 86%. 1년 이동 창 135개 중 99%에서 V1보다 샤프가 높았습니다.',
+				'<b>나쁜 조건</b>: 수수료 0.08%면 +196%(샤프 1.72), 펀딩비를 빼면 +211%. 수수료가 세 배여도 V1보다 샤프가 높았습니다.',
+				'<b>시도했지만 뺀 것</b>: 2단계 익절, 이익 크기에 따른 익절, 오래된 포지션의 추적 손절 좁히기(과거만 좋고 메인은 나쁨), 본전 손절만(매도 없음), 후보 우선순위 변경, 상관 높은 종목 감산(메인에서만 유의), 숏 추가, 진입 시간대 · 요일 규칙.',
+			] },
+			{ title: '결과를 볼 때 감안할 점', warn: true, items: [
+				'<b>같은 배수에서는 총수익이 작음</b>: 1배에서 V1보다 약 1/6 적게 법니다. 큰 상승장이 길게 이어지면 V1이 더 법니다. 낙폭을 줄인 만큼 2배로 쓰는 것도 방법입니다(V1 1배와 비슷한 낙폭).',
+				'<b>최소 투자 금액</b>: 과열 감산으로 주문이 1/2 ~ 1/4로 작아지는 경우가 있어 V1보다 큽니다. 지금 거래소 규칙(최소 주문 금액 · AVAX처럼 최소 수량 1개 등)으로 1배에서 6.5년 진입의 95%가 주문되려면 약 <b>1,500 USDT</b>, 99%는 약 3,500 USDT입니다(2배면 절반). 주문이 안 되는 신호를 건너뛰어도 성과는 비슷해서 1배 700 USDT 샤프 1.72(MDD −16%), 2배 300 ~ 500 USDT 샤프 1.72 ~ 1.76(연 약 60%, MDD −32 ~ −34%)였습니다. <b>1배는 700 USDT 이상, 300 ~ 500 USDT면 2배</b>를 권장합니다.',
+				'<b>V1과 동시 실행 불가</b>: 같은 종목을 쓰므로 실거래에서는 V1과 V1.1 중 하나만 실행할 수 있습니다.',
+				'<b>V1과 같은 성격</b>: 승률 39%로 작은 손절이 이어지는 것이 정상이고, BTC가 EMA1000 아래면 쉽니다. 이 시뮬레이터로 먼 과거를 돌리면 상장 폐지 종목이 빠져 연구 수치와 다를 수 있습니다.',
+			] },
+			{ title: '시뮬레이션 = 실거래 (일치 검증)', items: [
+				'<b>연구 계산 = 구현</b>: 2024-01 ~ 2025-07 파이썬 기준 구현(aiv1.py)과 연구 계산의 자산 곡선 차이 0.06%p 이하, 절반 익절 71건 = 71건. 과열 · 절반 익절을 끄면 V1과 거래가 완전히 같습니다.',
+				'<b>시뮬레이터(이 앱) = 파이썬 기준 구현</b>: 2024-01 ~ 07 고정 데이터(40종목 1시간봉 · 실제 펀딩비)로 과열만 · 절반 익절만 · 둘 다 × 배수 1 · 2 · 3, 복리 ON/OFF, 거래소 수량 단위, 소액(절반 익절 생략), 미끄러짐 16가지에서 모든 거래가 완전히 같았습니다.',
+				'<b>실거래 엔진 = 시뮬레이터</b>: 실거래 엔진(engine.py)을 가상 거래소에 연결해 182일을 한 봉씩 재생했습니다. 7가지 설정에서 거래 · 절반 익절 · 생략 건수 · 과열 배수가 모두 같았습니다(거래당 손익 차 0.00007 USDT 이하).',
+				'<b>실과열 계산</b>: 실거래가 받는 1시간봉으로 만든 일봉 종가 · 거래대금이 바이낸스 일봉과 같았고, BTC · SOL · DOGE 12일의 과열 배수가 일봉으로 계산한 값과 같았습니다.',
 			] },
 		],
 	},
