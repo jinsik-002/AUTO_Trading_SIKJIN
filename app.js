@@ -14,7 +14,7 @@ const RECOMMENDED = {
 	altTrend: { leverage: 2, compound: false, why: '1년 연구: 2배 권장 · 2배·복리 OFF +454% (MDD −21%)' },
 	altTrend11: { leverage: 1, compound: false, why: '3년 연구: 1배·복리 OFF +1,038% (실제 펀딩비, MDD −23%) · 2배 이상은 시작 시점이 나쁘면 강제청산 위험' },
 	altTrend12: { leverage: 1, compound: false, why: '7년 연구(2020~2026): 20종목 · 1배·복리 OFF +183% (MDD −15.8%) · 7년 모두 플러스 · 2배부터 강제청산 발생 · 투자 금액 200 USDT 이상 권장' },
-	ai3alt: { leverage: 1, compound: false, why: '5년 연구(2022~2026, 각 해 새로 시작 · 실제 펀딩비 포함 · 2026-12-26 개정 v33): 5종목 · 1배·복리 OFF 매년 +117 ~ +226% · 매년 MDD 고점 대비 −23% 이내 (5년 연속 +811%, MDD −14.4%) · 2배부터 강제청산 발생 · 2021년 같은 알트 대폭등장에서는 MDD −42%' },
+	ai3alt: { leverage: 1, compound: false, why: '5년 연구(2022~2026, 각 해 새로 시작 · 실제 펀딩비 포함 · 2026-12-27 개정 v36): 5종목 · 1배·복리 OFF 매년 +115 ~ +217% · 매년 MDD 투자 금액 대비 −12% 이내 (5년 연속 +849%, MDD 투자 금액 대비 −11.9% · 고점 대비 −8.1%) · 2배부터 강제청산 발생 · 2020~2021년을 넣은 7년은 MDD −17% · 1,000 USDT 이상 권장' },
 	ai1: { leverage: 1, compound: true, why: '연구 기준 1배 · 복리 ON' },
 	ai2: { leverage: 1, compound: false, why: '1배 · 복리 OFF 권장 (복리 ON은 MDD −48% · 2배부터 강제청산 위험)' },
 	ai2k: { leverage: 1, compound: false, why: '1배 · 복리 OFF 권장 (복리 ON은 MDD −42%)' },
@@ -1620,20 +1620,144 @@ const ALT_FAMILIES_AI3_OLD = [
 // 2026-12-23 (실거래 AI3 v32): 숏② P4 만 거래당 위험 0.5% (계열 risk) — 7년 연구에서 수익은 거의 같고 MDD −66.8% → −55.2%
 // 2026-12-26 (실거래 AI3 v33, 손실은 짧게 · 이익은 크게): 숏① WS4 cut 조기 손절(수익 잠금 전 봉 마감가가 진입가보다 1×ATR 넘게 불리 → 그 봉 종가 청산)
 //   · 롱① M3 lock 0 본전 잠금(2×ATR 유리 → 손절을 진입가로, 전: 진입가 + 0.5×ATR) — alt2.cut_hit · lock_reason 과 같음
+// 2026-12-26 (실거래 AI3 v34, MDD 줄이기 · 진입만): 롱① M3 crowd [24, 10] 쏠림 필터(판단 봉 직전 24봉 동안 감시 대상 M3 신호 10건 이상이면 그 봉 M3 진입 안 함)
+//   · maxPos 3 (M3 동시 보유 최대 3종목) — alt2.crowd_count · entry_order(block, fam_caps) 와 같음
+// 2026-12-26 (실거래 AI3 v35, MDD 20% 아래 · 진입 크기만): 새 진입 금액 × 낙폭 배수(자산이 고점보다 투자 금액의 4% 넘게 낮으면 줄이기 시작, 12% 이상 0.6배)
+//   × BTC 변동성 배수(BTC 1시간 로그수익 72봉 표준편차 > 그 값의 720봉 평균 × 1.6 → 0.5배) — alt2.AI3_SIZE · size_mults · btc_vol 과 같음
 const ALT_FAMILIES_AI3 = [
 	{ key: 'WS4', sig: 'WS', label: '급등 윗꼬리 반전', d: -1, L: 12, X: 10, Y: .6, brk: 0, vn: 24, vmin: 6, stop: 2, cut: 1, be: 2, lock: .5, tgtAtr: 6, hold: 120 },
-	{ key: 'M3', sig: 'M', label: '거래량 급등 추세', d: 1, L: 48, X: 30, brk: 48, vn: 24, vmin: 3, stop: 3, be: 2, lock: 0, tgtAtr: 6, hold: 120 },
+	{ key: 'M3', sig: 'M', label: '거래량 급등 추세', d: 1, L: 48, X: 30, brk: 48, vn: 24, vmin: 3, stop: 3, be: 2, lock: 0, tgtAtr: 6, hold: 120, crowd: [24, 10], maxPos: 3 },
 	{ key: 'M4', sig: 'M', label: '급등 추세 연장', d: 1, L: 48, X: 50, brk: 48, reg: 1, stop: 10, tgt: 1, mode: 'extend', hold: 72 },
 	{ key: 'P4', sig: 'P', label: '급등 후 붕괴', d: -1, L: 12, X: 20, brk: 3, reg: -1, stop: 3, tgt: .3, mode: 'retrace', hold: 48, risk: .005 },
 ];
 const ALT_AI3 = { cool: 0, slots: 5, risk: .015, newPerBar: 2 };
+const ALT_AI3_SIZE = { dd: [4, 12, 0.6], bvol: [72, 720, 1.6, 0.5] }, ALT_AI3_BTC_PRE = 96; // v35 진입 크기 · BTC 변동성 계산에 시작일 30일 전보다 4일(96봉) 더 앞의 BTC 1시간봉
+// 2026-12-27 (실거래 AI3 v36, 수익은 지키고 MDD 줄이기 — alt2.AI3_RISK36 · AI3_SIZE36 · AI3_PART36 · AI3_SIG 와 같은 값 · 같은 계산 순서):
+//   거래당 위험 1.7%(P4 1.7%/3) · 종목 상한 투자금/종목 수 × 1.5 · 낙폭 배수 6% → 16% 0.3배 · 신호 크기 배수(판단 봉 주문 흐름 · 현물 비중 · 롱숏 쏠림) · WS4 1/3 익절
+const ALT_AI3_V36 = { risk: .017, P4: .017 / 3, capMult: 1.5 };
+const ALT_AI3_SIZE36 = { dd: [6, 16, 0.3], bvol: [72, 720, 1.6, 0.5] };
+const ALT_AI3_PART36 = { WS4: [1, .33] }; // 계열: [진입가에서 유리한 쪽 ATR 배수, 수량 비율 (거래소 단위로 내림)]
+const ALT_AI3_SIG = [ // [계열들, 특징, 비교, 경계, 배수] — 계열마다 이 순서로 곱함 (특징 자료가 없으면 그 규칙만 건너뜀)
+	[['M3'], 'tbr1', '<', .509, .25],     // M3: 판단 봉 시장가 매수 비율(taker buy quote ÷ 거래대금) < 50.9% → ×0.25
+	[['WS4'], 'ssh3', '<', .068, .25],    // WS4: 현물 비중(최근 3봉 현물 거래대금 ÷ 선물 거래대금, 현물 없음 = 0) < 6.8% → ×0.25
+	[['M3'], 'sshr', '>=', .5, .5],       // M3: 현물 비중 순위(감시 대상 안 백분위) 상위 절반 → ×0.5
+	[['M3'], 'qv24r', '>=', .93, 1.5],    // M3: 24시간 거래대금 순위 상위 7% → ×1.5
+	[['M4'], 'tbr1', '<', .5155, .5],     // M4: 시장가 매수 비율 < 51.55% → ×0.5
+	[['M3', 'M4'], 'gacc', '>=', 1, .5],  // 롱: 전체 계정 롱숏 비율(판단 봉 마감 5분 전) ≥ 1 → ×0.5
+	[['WS4'], 'gacc', '<', 1, .5],        // 숏: 전체 계정 롱숏 비율 < 1 → ×0.5
+	[['M3'], 'tposg', '<', 1, .5],        // M3: 상위 트레이더 포지션 롱숏 ÷ 전체 계정 롱숏 < 1 → ×0.5
+	[['WS4'], 'oi1', '>=', .113, 1.3],    // WS4: 미결제약정 1시간 +11.3% 이상 → ×1.3
+];
+const ALT_SIG_LABEL = { tbr1: '판단 봉 시장가 매수 비율', ssh3: '현물 거래대금 비중(3봉)', sshr: '현물 비중 순위', qv24r: '24시간 거래대금 순위', gacc: '전체 계정 롱숏 비율', tposg: '상위 트레이더 포지션 롱숏 ÷ 전체 계정 롱숏', oi1: '미결제약정 1시간 변화' };
+const altSigText = () => ['WS4', 'M3', 'M4'].map(k => `${k} ` + ALT_AI3_SIG.filter(([fs]) => fs.includes(k)).map(([, n, op, thr, m]) => `${ALT_SIG_LABEL[n]} ${op} ${thr} → ×${m}`).join(', ')).join(' / ');
+const ALT_SIG_NEED = Object.fromEntries(['WS4', 'M3', 'M4', 'P4'].map(k => [k, [...new Set(ALT_AI3_SIG.filter(([fs]) => fs.includes(k)).map(x => x[1]))]]));
+const ALT_SPOT_PREFIX = ['1000000', '1000', '1M']; // 선물 → 현물 짝: 접두사를 뗀 이름부터, 없으면 그대로 (alt2.spot_names)
+const altSpotNames = sym => [...new Set([...ALT_SPOT_PREFIX.filter(x => sym.startsWith(x)).map(x => sym.slice(x.length)), sym])];
 // AI3 종목당 포지션 금액 = min(투자금/종목 수 × 레버리지, 투자금 × 위험 비율 ÷ (손절 거리 / 가격)) — alt2.ai3_notional 과 같음
-// risk: 계열 위험 비율 (없으면 ALT_AI3.risk 1.5%) — P4 는 0.5%
-function altAi3Notional(baseCap, slots, lev, stopMult, atr, px, risk) {
-	let ntl = baseCap / slots * lev;
+// risk: 계열 위험 비율 (없으면 ALT_AI3.risk 1.5%) — P4 는 0.5% · v36: 1.7% (P4 1.7%/3), capMult 1.5 (종목 상한 × 1.5)
+function altAi3Notional(baseCap, slots, lev, stopMult, atr, px, risk, capMult = 1) {
+	let ntl = baseCap / slots * lev * capMult;
 	if (stopMult > 0 && altNz(atr) && atr > 0 && px > 0) ntl = Math.min(ntl, baseCap * (risk ?? ALT_AI3.risk) / (stopMult * atr / px));
 	return ntl;
 }
+// AI3 v35 진입 크기 — alt2.dd_pct · dd_mult · btc_vol · size_mults 와 같은 계산 · 같은 순서
+const altDdPct = (eq, pk, capital, compound) => { const den = compound ? pk : capital; return den > 0 ? Math.max(0, (pk - eq) / den * 100) : 0; }; // 고점 대비 낙폭 % (OFF: 투자 금액 대비 · ON: 고점 자산 대비)
+function altDdMult(pct, rule = ALT_AI3_SIZE.dd) { // 낙폭 x1% 이하 1배 · x2% 이상 m배 · 사이는 직선
+	const [x1, x2, m] = rule;
+	if (pct <= x1) return 1;
+	return 1 - (1 - m) * Math.min(1, (pct - x1) / (x2 - x1));
+}
+function altBtcVol(btc, t, rule = ALT_AI3_SIZE.bvol, memo = null) { // BTC 1시간 로그수익 n봉 표준편차(모집단) v(t) > thr × v 의 N봉 평균 → hi. 빈 봉 · 기록 부족 → null (배수 1)
+	const [n, N, thr] = rule;
+	const vs = k => {
+		if (memo && memo.has(k)) return memo.get(k);
+		let v = null;
+		if (k >= n && k < btc.length) {
+			const xs = [];
+			let ok = true;
+			for (let j = k - n + 1; j <= k; j++) {
+				const a = btc[j - 1], b = btc[j];
+				if (!(altNz(a) && altNz(b) && a > 0 && b > 0)) { ok = false; break; }
+				xs.push(Math.log(b / a));
+			}
+			if (ok) {
+				let tot = 0;
+				for (const x of xs) tot += x;
+				const mu = tot / n;
+				let q = 0;
+				for (const x of xs) q += (x - mu) * (x - mu);
+				v = Math.sqrt(q / n);
+			}
+		}
+		if (memo) memo.set(k, v);
+		return v;
+	};
+	const cur = vs(t);
+	if (cur == null || t - N + 1 < 0) return null;
+	let tot = 0;
+	for (let k = t - N + 1; k <= t; k++) { const v = vs(k); if (v == null) return null; tot += v; }
+	const avg = tot / N;
+	return { hi: cur > thr * avg, v: cur, avg };
+}
+const altSizeMults = (eq, pk, capital, compound, bv, rule = ALT_AI3_SIZE) => [altDdMult(altDdPct(eq, pk, capital, compound), rule.dd), bv && bv.hi ? rule.bvol[3] : 1]; // [낙폭 배수, 변동성 배수]
+// AI3 v36 신호 크기 특징 — alt2.ssh3 · rank_mid · ai3_feats · sig_mult · part_qty 와 같은 계산
+// P.spot[s]: undefined = 현물 자료를 받지 못함(→ null, 규칙 건너뜀) · false = 현물 짝 없음(→ 0) · { q, c } 현물 1시간봉 거래대금 · 종가
+// P.met[s]: { g, p, oi } = Map(봉 번호 → 그 봉 마감 5분 전 전체 계정 롱숏 · 상위 트레이더 포지션 롱숏 · 미결제약정)
+function altSsh3(P, s, t) {
+	const d = P.data[s];
+	if (!d || t < 0) return null;
+	let any = false, f = 0;
+	for (let k = Math.max(0, t - 2); k <= t; k++) if (altNz(d.v[k])) { any = true; f += d.v[k]; }
+	if (!any || !(f > 0)) return null;
+	const sp = P.spot ? P.spot[s] : undefined;
+	if (sp === undefined || sp === null) return null;
+	if (sp === false || !altNz(sp.c[t])) return 0;
+	let q = 0;
+	for (let k = Math.max(0, t - 2); k <= t; k++) if (altNz(sp.q[k])) q += sp.q[k];
+	return q / f;
+}
+function altRankMid(vals, v) { // vals 안 v 의 백분위 (같은 값은 가운데)
+	let lt = 0, le = 0;
+	for (const x of vals) { if (x < v) lt++; if (x <= v) le++; }
+	return (lt + le) / 2 / vals.length;
+}
+const altVol24 = (P, s, t) => P.data[s].prefix[t + 1] - P.data[s].prefix[Math.max(0, t + 1 - ALT2.volBars)];
+function altAi3Feats(P, t, s, key, univ) { // univ: 그 봉 감시 대상 종목 번호들 (altStates)
+	const need = ALT_SIG_NEED[key] || [], x = {}, d = P.data[s];
+	if (need.includes('tbr1')) { const q = d.v[t], b = d.tb ? d.tb[t] : NaN; x.tbr1 = altNz(q) && q > 0 && altNz(b) ? b / q : null; }
+	if (need.includes('ssh3')) x.ssh3 = altSsh3(P, s, t);
+	if (need.includes('sshr')) {
+		const own = altSsh3(P, s, t), vals = [];
+		for (const u of univ) { const v = altSsh3(P, u, t); if (v != null) vals.push(v); }
+		x.sshr = own != null && vals.length >= 5 ? altRankMid(vals, own) : null;
+	}
+	if (need.includes('qv24r')) {
+		const us = new Set(univ); us.add(s);
+		const vals = [...us].map(u => altVol24(P, u, t));
+		x.qv24r = vals.length >= 10 ? altRankMid(vals, altVol24(P, s, t)) : null;
+	}
+	const m = P.met ? P.met[s] : null, g = m ? m.g.get(t) : undefined;
+	if (need.includes('gacc')) x.gacc = altNz(g) ? g : null;
+	if (need.includes('tposg')) { const pv = m ? m.p.get(t) : undefined; x.tposg = altNz(pv) && altNz(g) && g > 0 ? pv / g : null; }
+	if (need.includes('oi1')) { const a = m ? m.oi.get(t) : undefined, b = m ? m.oi.get(t - 1) : undefined; x.oi1 = altNz(a) && altNz(b) && b > 0 ? a / b - 1 : null; }
+	return x;
+}
+function altSigMult(key, x) {
+	let m = 1;
+	for (const [fams, name, op, thr, mm] of ALT_AI3_SIG) {
+		if (!fams.includes(key)) continue;
+		const v = x[name];
+		if (v == null) continue;
+		if (op === '<' ? v < thr : v >= thr) m *= mm;
+	}
+	return m;
+}
+function altPartQty(q, frac, flt) { // 부분 익절 수량 (거래소 단위로 내림 · 최소 수량 미만이면 0 — 줄이기 전용이라 최소 주문 금액은 보지 않음)
+	if (!flt) return q * frac;
+	const x = altQtyFloor(q * frac, flt.step);
+	return x > 0 && x >= flt.minQty && x < q ? x : 0;
+}
+const altUtcDay = ms => new Date(ms).toISOString().slice(0, 10);
 const ALT_VERSION_FAMS = { v10: ALT_FAMILIES, v11: ALT_FAMILIES11, v12: ALT_FAMILIES12, ai3: ALT_FAMILIES_AI3 };
 const ALT_FAMILY = Object.fromEntries([...ALT_FAMILIES, ...ALT_FAMILIES11, ...ALT_FAMILIES12, ...ALT_FAMILIES_AI3_OLD, ...ALT_FAMILIES_AI3].map(f => [f.key, f]));
 const ALT_STRATEGY_VERSION = { altTrend: 'v10', altTrend11: 'v11', altTrend12: 'v12', ai3alt: 'ai3' };
@@ -1686,7 +1810,7 @@ async function fetchFuturesKlines(symbol, interval, startMs, endMs) { // [startM
 		const limit = remaining < 100 ? 99 : remaining < 500 ? 499 : 1000, weight = limit === 99 ? 1 : limit === 499 ? 2 : 5;
 		const data = await fapiJson('/fapi/v1/klines', { symbol, interval, startTime: String(cursor), endTime: String(endMs - 1), limit: String(limit) }, weight);
 		if (!Array.isArray(data) || !data.length) break;
-		for (const k of data) rows.push({ time: Number(k[0]), open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: Number(k[5]), quoteVolume: Number(k[7]) });
+		for (const k of data) rows.push({ time: Number(k[0]), open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: Number(k[5]), quoteVolume: Number(k[7]), takerBuyQuote: k.length > 10 ? Number(k[10]) : NaN });
 		cursor = Number(data[data.length - 1][0]) + step;
 		if (data.length < limit) break;
 	}
@@ -1744,7 +1868,118 @@ async function loadAltUniverse(startMs, endMs, progress, postDays = ALT_POST_DAY
 		progress(`알트 ${symbols.length}종목 1시간봉 수집 ${++done}/${symbols.length} (1시간봉 약 5분 + 펀딩비 약 5분, 이후 재실행은 캐시 사용)`);
 		return rows;
 	});
-	return { symbols, hourly, warmStart, eligibleCount: eligible.length, onboard, filters };
+	return { symbols, hourly, warmStart, eligibleCount: eligible.length, onboard, filters, runs };
+}
+// ---- AI3 v36 자료: 현물 1시간봉 (선물 1시간봉과 같은 구간) · 선물 5분 통계 (진입한 종목 · 판단 봉 날짜만, 공개 데이터 일별 zip · 최근 사흘은 선물 API) ----
+const altSpotLog = [];
+async function spotJson(path, params, weight = 2) {
+	const url = new URL(`https://api.binance.com${path}`);
+	url.search = new URLSearchParams(params);
+	for (let attempt = 0; ; attempt++) {
+		await altThrottle(altSpotLog, weight, 3000, 60000);
+		let response;
+		try { response = await fetch(url); }
+		catch { if (attempt >= 4) throw new Error('바이낸스 현물 API에 연결하지 못했습니다. 인터넷 연결을 확인하세요.'); await sleep(1500 * (attempt + 1)); continue; }
+		if (response.status === 429 || response.status === 418) { if (attempt >= 4) throw new Error('바이낸스 요청 한도를 초과했습니다. 잠시 후 다시 시도하세요.'); await sleep(30000); continue; }
+		const data = await response.json().catch(() => null);
+		if (!response.ok || data == null) throw new Error(`바이낸스 현물 요청 실패 (${data?.code ?? response.status}): ${data?.msg ?? '요청을 확인하세요.'}`);
+		return data;
+	}
+}
+async function fetchSpotKlines(symbol, startMs, endMs) { // [startMs, endMs) 현물 1시간봉: 시각 · 종가 · 거래대금
+	const key = `spot|${symbol}|${startMs}|${endMs}`;
+	if (altCache.has(key)) return altCache.get(key);
+	const rows = [];
+	let cursor = startMs;
+	while (cursor < endMs) {
+		const data = await spotJson('/api/v3/klines', { symbol, interval: '1h', startTime: String(cursor), endTime: String(endMs - 1), limit: '1000' }, 2);
+		if (!Array.isArray(data) || !data.length) break;
+		for (const k of data) rows.push({ time: Number(k[0]), close: Number(k[4]), quoteVolume: Number(k[7]) });
+		cursor = Number(data[data.length - 1][0]) + HOUR;
+		if (data.length < 1000) break;
+	}
+	altCache.set(key, rows);
+	return rows;
+}
+async function altLoadSpot(P, runs, progress) { // P.spot 채우기 (현물 짝 = 지금 현물 거래소 목록에 있는 이름, alt2.spot_names 순서)
+	let names;
+	try { names = new Set((await spotJson('/api/v3/exchangeInfo', {}, 20)).symbols.map(x => x.symbol)); }
+	catch (error) { P.spot = null; return { ok: false, msg: error.message, paired: 0, failed: 0 }; }
+	P.spot = new Array(P.symbols.length);
+	let done = 0, paired = 0, failed = 0;
+	await mapLimit(P.symbols, 6, async (sym, i) => {
+		const nm = altSpotNames(sym).find(x => names.has(x));
+		if (!nm) P.spot[i] = false;
+		else {
+			try {
+				const q = new Float64Array(P.T).fill(NaN), c = new Float64Array(P.T).fill(NaN);
+				for (const [a, b] of runs[i]) for (const r of await fetchSpotKlines(nm, a, b)) {
+					const t = Math.round((r.time - P.gridStart) / HOUR);
+					if (t >= 0 && t < P.T && (r.time - P.gridStart) % HOUR === 0) { q[t] = r.quoteVolume; c[t] = r.close; }
+				}
+				P.spot[i] = { q, c }; paired++;
+			} catch { failed++; }
+		}
+		progress(`현물 1시간봉 수집 ${++done}/${P.symbols.length} (AI3 v36 현물 비중 · 이후 재실행은 캐시 사용)`);
+	});
+	return { ok: true, paired, failed };
+}
+const ALT_MET_VISION = 'https://data.binance.vision/data/futures/um/daily/metrics';
+async function fetchMetricsDay(symbol, day) { // 그날(UTC) 5분 통계 [[시각 ms, 미결제약정, 전체 계정 롱숏, 상위 트레이더 포지션 롱숏]] (없으면 [])
+	const key = `met|${symbol}|${day}`;
+	if (altCache.has(key)) return altCache.get(key);
+	let response = null;
+	for (let attempt = 0; ; attempt++) {
+		try { response = await fetch(`${ALT_MET_VISION}/${symbol}/${symbol}-metrics-${day}.zip`); break; }
+		catch { if (attempt >= 2) throw new Error('바이낸스 공개 데이터(data.binance.vision)에 연결하지 못했습니다.'); await sleep(1500 * (attempt + 1)); }
+	}
+	let rows = [];
+	const num = x => (x == null || x.trim() === '' ? NaN : Number(x));
+	if (response.ok) {
+		const text = await scalpUnzip(await response.arrayBuffer());
+		for (const line of text.split('\n')) {
+			const c = line.split(',');
+			if (c.length < 8 || !(c[0].charCodeAt(0) >= 48 && c[0].charCodeAt(0) <= 57)) continue;
+			const ms = Date.parse(c[0].trim().replace(' ', 'T') + 'Z');
+			if (Number.isFinite(ms)) rows.push([ms, num(c[2]), num(c[6]), num(c[5])]);
+		}
+	} else if (response.status === 404 && Date.parse(day + 'T00:00:00Z') >= Date.now() - 3 * DAY) { // 아직 공개 파일이 없는 최근 날: 선물 API (최근 30일만)
+		const a = Date.parse(day + 'T00:00:00Z'), by = new Map();
+		const get = async (path, field, j) => {
+			const list = await fapiJson(path, { symbol, period: '5m', startTime: String(a), endTime: String(a + DAY - 1), limit: '500' }, 1);
+			for (const x of Array.isArray(list) ? list : []) { const ms = Number(x.timestamp); if (!by.has(ms)) by.set(ms, [ms, NaN, NaN, NaN]); by.get(ms)[j] = Number(x[field]); }
+		};
+		await get('/futures/data/openInterestHist', 'sumOpenInterest', 1);
+		await get('/futures/data/globalLongShortAccountRatio', 'longShortRatio', 2);
+		await get('/futures/data/topLongShortPositionRatio', 'longShortRatio', 3);
+		rows = [...by.values()].sort((x, y) => x[0] - y[0]);
+	} else if (response.status !== 404) throw new Error(`바이낸스 공개 데이터 요청 실패 (${response.status})`);
+	altCache.set(key, rows);
+	return rows;
+}
+async function altLoadMet(P, need, progress) { // need: ['종목 번호|UTC 날짜'] → P.met 채우기 (받은 날 · 못 받은 날 모두 다시 받지 않음) → 새로 확인한 날 수
+	const todo = [...new Set(need)].filter(k => !P.metDays.has(k));
+	if (!todo.length) return 0;
+	let done = 0;
+	await mapLimit(todo, 6, async key => {
+		const [si, day] = key.split('|'), s = Number(si);
+		let rows = null;
+		try { rows = await fetchMetricsDay(P.symbols[s], day); } catch { rows = null; P.metFailed = (P.metFailed || 0) + 1; }
+		if (rows && rows.length) {
+			const m = P.met[s] || (P.met[s] = { g: new Map(), p: new Map(), oi: new Map() });
+			for (const [ms, oi, g, pv] of rows) {
+				if (Math.round(ms / 60000) % 60 !== 55) continue; // 봉 마감 5분 전 (hh:55) 값만
+				const t = Math.round((ms - 55 * 60000 - P.gridStart) / HOUR);
+				if (t < 0 || t >= P.T) continue;
+				if (altNz(oi)) m.oi.set(t, oi);
+				if (altNz(g)) m.g.set(t, g);
+				if (altNz(pv)) m.p.set(t, pv);
+			}
+		}
+		P.metDays.add(key);
+		progress(`롱숏 비율 · 미결제약정 5분 통계 ${++done}/${todo.length} (AI3 v36 신호 크기 · 진입 판단 봉 날짜만)`);
+	});
+	return todo.length;
 }
 // 거래소 시장가 수량 규칙 (실거래 binance_client.market_qty · alt2.market_filters 와 같은 우선순위)
 function altMarketFilters(item) {
@@ -1775,13 +2010,13 @@ function altPrepare(symbols, hourly, gridStart, gridEnd, onboard = new Map()) {
 	for (let t = 0; t < T; t++) times[t] = gridStart + t * HOUR;
 	const make = () => { const a = new Float64Array(T); a.fill(NaN); return a; };
 	const data = hourly.map(rows => {
-		const o = make(), h = make(), l = make(), c = make(), v = make();
-		for (const row of rows) { const t = Math.round((row.time - gridStart) / HOUR); if (t < 0 || t >= T) continue; o[t] = row.open; h[t] = row.high; l[t] = row.low; c[t] = row.close; v[t] = row.quoteVolume; }
+		const o = make(), h = make(), l = make(), c = make(), v = make(), tb = make();
+		for (const row of rows) { const t = Math.round((row.time - gridStart) / HOUR); if (t < 0 || t >= T) continue; o[t] = row.open; h[t] = row.high; l[t] = row.low; c[t] = row.close; v[t] = row.quoteVolume; tb[t] = row.takerBuyQuote == null ? NaN : row.takerBuyQuote; }
 		// 24시간 거래대금 = 누적합 차이 (alt2.py Grid.vol24 와 같은 계산 순서)
 		const prefix = new Float64Array(T + 1);
 		let acc = 0;
 		for (let t = 0; t < T; t++) { acc += Number.isNaN(v[t]) ? 0 : v[t]; prefix[t + 1] = acc; }
-		return { o, h, l, c, v, prefix };
+		return { o, h, l, c, v, tb, prefix };
 	});
 	return { symbols, data, T, S, times, gridStart, onboard };
 }
@@ -1896,6 +2131,8 @@ function altStates(P, t, fams = ALT_FAMILIES, sides = null) { // 봉 t 의 감�
 	}
 	return out;
 }
+// AI3 v34 쏠림 필터: 봉 t 의 감시 대상(altStates 와 같은 기준) 중 계열 fam 신호가 난 종목 수 — alt2.crowd_count 와 같음 (t < 0 이면 0)
+const altCrowdCount = (P, t, fam) => t < 0 ? 0 : altStates(P, t, [fam]).filter(x => x.signals.length).length;
 function altCandidates(states, fams = ALT_FAMILIES, prio = false) { // V1.x: 신호 강도 큰 순 → 같으면 종목명 역순 → 목록 앞 신호 먼저. AI3(prio): 계열 순 → 신호 강도 큰 순 → 종목명 순
 	const order = Object.fromEntries(fams.map((f, i) => [f.key, i])), out = [];
 	for (const x of states) for (const [mag, base, k] of x.signals) out.push({ mag, sym: x.sym, s: x.s, k, base, atr: x.atr });
@@ -1917,28 +2154,50 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 	// 실거래 최소 투자 금액 안내용 기록 (결과 계산에는 영향 없음): 진입 시도마다 '주문되려면 필요한 투자 금액 = 투자 금액 × 최소 주문 수량 ÷ 전략이 정한 수량(잔고 부족 · 단위 내림 전)'.
 	// 최소 주문 미만으로 건너뛴 신호가 다음 봉에도 이어지면 같은 신호로 보고 한 번만 센다.
 	const minOrder = { need: [], skipped: 0, noRule: 0, cashShort: 0 }, lastSkip = new Map();
+	// AI3 v34 쏠림 필터: 판단 봉 t 직전 fam.crowd[0] 봉(t 제외)의 감시 대상 계열 신호 수 합 (봉별 수는 한 번만 계산) — alt2.simulate crowd_sum 과 같음
+	const crowdMemo = new Map();
+	let pk = null; // AI3 v35: 봉 마감 자산 고점 (첫 봉부터) — alt2.simulate pk 와 같음
+	const metNeed = new Set(); // AI3 v36: 신호 크기에 필요한데 아직 받지 않은 5분 통계 ('종목 번호|UTC 날짜') — runAltBacktest 가 받아서 다시 계산
+	const bvMemo = new Map(), btcV = P.btcVol || P.btc, btcOff = P.btcVol ? P.btcVolOff : 0; // BTC 변동성: 시작 30일 전보다 앞 봉까지 받은 배열 (없으면 국면용 배열)
+	const crowdSum = (t, fam) => {
+		let n = 0;
+		for (let k = t - fam.crowd[0]; k < t; k++) {
+			const key = fam.key + '|' + k;
+			let v = crowdMemo.get(key);
+			if (v === undefined) { v = altCrowdCount(P, k, ALT_FAMILY[fam.key]); crowdMemo.set(key, v); }
+			n += v;
+		}
+		return n;
+	};
 	const closeTrade = (Q, t, price, reason) => {
 		const g = Q.d * (price - Q.e) * Q.q - Q.q * price * fee;
 		cash += g; Q.pnl += g; Q.fees += Q.q * price * fee; lastExit.set(Q.s, t);
 		const fam = ALT_FAMILY[Q.k];
 		trades.push({ symbol: symbols[Q.s], s: Q.s, entryTime: times[Q.t], exitTime: times[t], entryBar: Q.t, exitBar: t, side: Q.d > 0 ? '롱' : '숏', d: Q.d,
-			entry: Q.e, exit: price, qty: Q.q, notional: Q.ntl, reason: `[${symbols[Q.s].replace(/USDT$/, '')}] ${reason}`, pnl: Q.pnl, funding: Q.fund,
-			fees: Q.fees, fam: Q.k, famLabel: fam.label, signal: Q.mag, stop: Q.stop0, target: Q.tgt });
+			entry: Q.e, exit: price, qty: Q.q0 ?? Q.q, notional: Q.ntl, reason: `[${symbols[Q.s].replace(/USDT$/, '')}] ${reason}${Q.part ? ' (1/3 익절 후)' : ''}`, pnl: Q.pnl, funding: Q.fund,
+			fees: Q.fees, fam: Q.k, famLabel: fam.label, signal: Q.mag, stop: Q.stop0, target: Q.tgt, sigMult: Q.sig,
+			...(Q.part ? { partPrice: Q.part[0], partQty: Q.part[1], partTime: times[Q.part[2]], exitQty: Q.q } : {}) });
 	};
 	for (let t = t0; t < t1; t++) {
 		if (pending.length) {
 			const eqNow = cash + pos.reduce((sum, Q) => sum + Q.d * (Q.last - Q.e) * Q.q, 0);
-			for (const [s, k, mag, nAtr, base] of pending) {
+			let mDd = 1, mBv = 1; // AI3 v35 진입 크기 배수 (판단 봉 t-1 마감 기준)
+			if (ai3 && pk != null) [mDd, mBv] = altSizeMults(eqNow, pk, capital, compound, btcV ? altBtcVol(btcV, t - 1 + btcOff, ALT_AI3_SIZE.bvol, bvMemo) : null, ALT_AI3_SIZE36); // v36: 낙폭 6 → 16% · 0.3배
+			for (const [s, k, mag, nAtr, base, mSig] of pending) {
 				const px = data[s].o[t];
 				if (!altNz(px)) continue;
 				const fam = ALT_FAMILY[k], d = fam.d;
 				if (ai3 && !(altNz(nAtr) && nAtr > 0)) continue; // 실거래와 같음: ATR 을 못 구하면 진입 안 함
 				const margin = (compound ? Math.max(0, eqNow) : capital) / slots;
 				let ntl = margin * lev;
-				if (ai3) ntl = altAi3Notional(compound ? Math.max(0, eqNow) : capital, slots, lev, fam.stop, nAtr, px, fam.risk); // AI3: 거래당 손절 위험 1.5% (P4 0.5%)
-				const want = ntl; // 전략이 정한 주문 금액 (잔고 부족으로 줄기 전) — 최소 주문 안내용
+				if (ai3) ntl = altAi3Notional(compound ? Math.max(0, eqNow) : capital, slots, lev, fam.stop, nAtr, px, k === 'P4' ? ALT_AI3_V36.P4 : ALT_AI3_V36.risk, ALT_AI3_V36.capMult); // AI3 v36: 거래당 손절 위험 1.7% (P4 1.7%/3) · 종목 상한 × 1.5
+				const want = ai3 ? ntl * mDd * mBv * mSig : ntl; // 전략이 정한 주문 금액 (잔고 부족으로 줄기 전, AI3 는 진입 크기 · 신호 크기 배수 포함) — 최소 주문 안내용
 				const avail = cash - pos.reduce((sum, Q) => sum + Q.ntl / lev, 0);
 				ntl = Math.min(ntl, Math.max(0, avail) * lev);
+				if (ai3) { // AI3 v35: × 낙폭 배수 × BTC 변동성 배수 (alt2.simulate 와 같은 순서 — 투자금 여유로 줄인 뒤) · v36: × 신호 크기 배수
+					ntl = ntl * mDd * mBv;
+					ntl = ntl * mSig;
+				}
 				if (ntl <= 0) continue;
 				const flt = P.filters ? P.filters[s] : null; // 거래소 수량 단위로 내림 (실거래 · alt2.order_qty 와 같은 계산)
 				const q = altOrderQty(ntl, px, flt);
@@ -1955,8 +2214,14 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 				const dist = fam.stop > 0 && altNz(nAtr) ? fam.stop * nAtr : 0;
 				const stop = dist > 0 ? px - d * dist : null;
 				const tgt = altTargetOf(fam, px, base, nAtr, d);
+				let pt = null, pq = null;
+				if (ai3 && ALT_AI3_PART36[k]) { // AI3 v36 부분 익절: 진입가 ± trig×ATR 에 수량 frac (거래소 단위로 내림 · 최소 수량 미만이면 없음)
+					const [trig, frac] = ALT_AI3_PART36[k];
+					pq = altPartQty(q, frac, flt);
+					pt = pq > 0 ? px + d * trig * nAtr : null;
+				}
 				pos.push({ s, d, k, e: px, q, ntl, stop, stop0: stop, tgt, liq: altLiqPrice(px, d, lev), t,
-					pnl: -ntl * fee, fees: ntl * fee, fund: 0, last: px, mag, a: nAtr, ext: px, armed: false });
+					pnl: -ntl * fee, fees: ntl * fee, fund: 0, last: px, mag, a: nAtr, ext: px, armed: false, q0: q, pt, pq, part: null, sig: mSig });
 			}
 			pending = [];
 		}
@@ -1975,6 +2240,12 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 				const whyStop = Q.armed ? altLockReason(ALT_FAMILY[Q.k]) : 'ATR 손절';
 				if (d > 0 && l[t] <= st) { closeTrade(Q, t, Math.min(o[t], st), whyStop); continue; }
 				if (d < 0 && h[t] >= st) { closeTrade(Q, t, Math.max(o[t], st), whyStop); continue; }
+			}
+			if (Q.pt != null && ((d < 0 && l[t] <= Q.pt) || (d > 0 && h[t] >= Q.pt))) { // AI3 v36 1/3 익절 (손절보다 뒤 · 목표가보다 먼저, 같은 봉 목표가도 가능)
+				const pp = d < 0 ? Math.min(o[t], Q.pt) : Math.max(o[t], Q.pt), qp = Q.pq;
+				const g = d * (pp - Q.e) * qp - qp * pp * fee;
+				cash += g; Q.pnl += g; Q.fees += qp * pp * fee;
+				Q.ntl = Q.ntl * (Q.q - qp) / Q.q; Q.q -= qp; Q.pt = null; Q.part = [pp, qp, t];
 			}
 			const tg = Q.tgt;
 			if (tg != null) {
@@ -2004,6 +2275,7 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 			pos = []; unreal = 0; cash = 0; halted = true;
 		}
 		equityCurve.push({ time: times[t], equity: cash + unreal, bar: t });
+		if (ai3) pk = pk == null ? cash + unreal : Math.max(pk, cash + unreal); // AI3 v35: 봉 마감 자산 고점
 		let free = slots - pos.length;
 		if (free > 0 && t + 1 < t1 && !halted) {
 			const seen = new Set(pos.map(Q => Q.s));
@@ -2014,17 +2286,39 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 			// V1.2: 방향별 최대 보유(롱 = 슬롯 × 0.6 · 숏 = 슬롯 × 0.4) · 한 봉 새 진입 최대 2종목 (alt2.entry_order 와 같은 순서)
 			const sideN = { 1: pos.filter(Q => Q.d > 0).length, '-1': pos.filter(Q => Q.d < 0).length };
 			let picked = 0;
-			for (const x of altCandidates(states, fams)) { // 신호 강도 큰 순 (V1.x · AI3 개정 공통)
+			const cands = altCandidates(states, fams), univ = ai3 ? states.map(z => z.s) : null;
+			// AI3 v34: M3 쏠림 필터 (직전 24봉 감시 대상 M3 신호 10건 이상 → 이 봉 M3 진입 안 함) · M3 최대 보유 3종목 (같은 봉에 고른 것 포함) — alt2.entry_order block · fam_caps 와 같음
+			const block = new Set(), famCap = {}, famN = {};
+			if (ai3) {
+				for (const Q of pos) famN[Q.k] = (famN[Q.k] || 0) + 1;
+				for (const f of fams) {
+					if (f.maxPos) famCap[f.key] = f.maxPos;
+					if (f.crowd && cands.some(x => x.k === f.key) && crowdSum(t, f) >= f.crowd[1]) block.add(f.key);
+				}
+			}
+			for (const x of cands) { // 신호 강도 큰 순 (V1.x · AI3 개정 공통)
 				if (free <= 0 || (v12 && picked >= ALT_V12.newPerBar) || (ai3 && picked >= ALT_AI3.newPerBar)) break;
 				if (seen.has(x.s) || (cool && t - (lastExit.get(x.s) ?? -1e9) <= cool)) continue;
+				if (block.has(x.k) || (famCap[x.k] != null && (famN[x.k] || 0) >= famCap[x.k])) continue;
 				if (caps) { const d = ALT_FAMILY[x.k].d; if (sideN[d] >= caps[d]) continue; sideN[d]++; }
-				pending.push([x.s, x.k, x.mag, x.atr, x.base]); seen.add(x.s); free--; picked++;
+				let mSig = 1;
+				if (ai3) { // AI3 v36 신호 크기 배수 (판단 봉 t 마감 자료)
+					mSig = altSigMult(x.k, altAi3Feats(P, t, x.s, x.k, univ));
+					const need = ALT_SIG_NEED[x.k] || [];
+					if (P.metDays && (need.includes('gacc') || need.includes('tposg') || need.includes('oi1'))) {
+						for (const ms of [times[t] + 55 * 60000, ...(need.includes('oi1') ? [times[t] - 5 * 60000] : [])]) {
+							const key = x.s + '|' + altUtcDay(ms);
+							if (!P.metDays.has(key)) metNeed.add(key);
+						}
+					}
+				}
+				pending.push([x.s, x.k, x.mag, x.atr, x.base, mSig]); seen.add(x.s); free--; picked++; famN[x.k] = (famN[x.k] || 0) + 1;
 			}
 		}
 	}
 	const openAtEnd = pos.length;
 	for (const Q of pos) closeTrade(Q, t1 - 1, Q.last, '기간 종료');
-	return { initial: capital, finalEquity: cash, equityCurve, trades, fundingTotal, openAtEnd, liquidations, halted, minOrder };
+	return { initial: capital, finalEquity: cash, equityCurve, trades, fundingTotal, openAtEnd, liquidations, halted, minOrder, metNeed: [...metNeed] };
 }
 // 펀딩비 이벤트를 봉 시작 시점에 정산되도록 종목별 배열에 넣는다 (이벤트 시각 이후 첫 봉 시가에 정산)
 function altSetFunding(P, eventsBySymbol) {
@@ -2041,25 +2335,42 @@ async function runAltBacktest({ start, end, commission, leverage, fundingMode, c
 	const startMs = Math.floor(start.getTime() / HOUR) * HOUR;
 	const gridEnd = Math.min(Math.floor(end.getTime() / HOUR) * HOUR, Math.floor(Date.now() / HOUR) * HOUR - HOUR); // 마감된 봉까지만
 	if (gridEnd - startMs < 7 * DAY) throw new Error('알트코인 전략은 최소 7일 이상 기간이 필요합니다.');
-	const { symbols, hourly, warmStart, eligibleCount, onboard, filters } = await loadAltUniverse(startMs, gridEnd + HOUR, progress, version === 'v11' || ai3 ? ALT_POST_DAYS11 : ALT_POST_DAYS); // AI3 는 최대 120시간 보유
+	const { symbols, hourly, warmStart, eligibleCount, onboard, filters, runs } = await loadAltUniverse(startMs, gridEnd + HOUR, progress, version === 'v11' || ai3 ? ALT_POST_DAYS11 : ALT_POST_DAYS); // AI3 는 최대 120시간 보유
 	if (!symbols.length) throw new Error('후보 알트코인을 찾지 못했습니다.');
 	progress(`${symbols.length}종목 신호 계산 중`); await sleep(30);
 	const P = altPrepare(symbols, hourly, warmStart, gridEnd, onboard), t0 = Math.round((startMs - warmStart) / HOUR);
 	P.filters = symbols.map(symbol => filters.get(symbol) ?? null);
 	if (v11 || ai3) { // 국면 판단용 BTCUSDT 선물 1시간봉 (같은 격자 · 빈 봉 NaN)
-		progress('BTC 1시간봉 수집 중 (국면 판단: 20일 이동평균)');
-		const btcRows = await fetchFuturesKlines(ALT_REGIME11.symbol, '1h', warmStart, gridEnd + HOUR);
+		progress(ai3 ? 'BTC 1시간봉 수집 중 (국면 판단: 20일 이동평균 · 진입 크기: BTC 변동성)' : 'BTC 1시간봉 수집 중 (국면 판단: 20일 이동평균)');
+		const btcFrom = ai3 ? warmStart - ALT_AI3_BTC_PRE * HOUR : warmStart; // AI3 v35: 변동성(72봉 × 720봉 평균)이 첫 판단부터 계산되게 4일 더 앞부터
+		const btcRows = await fetchFuturesKlines(ALT_REGIME11.symbol, '1h', btcFrom, gridEnd + HOUR);
 		P.btc = new Float64Array(P.T).fill(NaN);
 		for (const row of btcRows) { const t = Math.round((row.time - warmStart) / HOUR); if (t >= 0 && t < P.T) P.btc[t] = row.close; }
+		if (ai3) {
+			P.btcVolOff = ALT_AI3_BTC_PRE;
+			P.btcVol = new Float64Array(P.T + ALT_AI3_BTC_PRE).fill(NaN);
+			for (const row of btcRows) { const t = Math.round((row.time - btcFrom) / HOUR); if (t >= 0 && t < P.btcVol.length) P.btcVol[t] = row.close; }
+		}
+	}
+	let spotInfo = null;
+	if (ai3) { // AI3 v36 신호 크기: 현물 1시간봉 (선물과 같은 구간) · 5분 통계는 진입 판단 봉 날짜만 (계산하면서 필요한 날을 모아 받고 다시 계산)
+		progress('현물 종목 목록 수집 중 (AI3 v36 현물 비중)');
+		spotInfo = await altLoadSpot(P, runs, progress);
+		P.met = new Array(symbols.length); P.metDays = new Set(); P.metFailed = 0;
 	}
 	const lev = Math.max(1, Number(leverage) || 1);
-	const sim = () => altSimulate(P, t0, P.T, commission, lev, capital, compound, slots, version, directions);
+	const sim0 = () => altSimulate(P, t0, P.T, commission, lev, capital, compound, slots, version, directions);
+	const sim = async () => { // AI3: 새로 필요해진 5분 통계를 받아 다시 계산 (진입 종목은 크기와 거의 무관해 1 ~ 2번이면 끝)
+		let r = sim0();
+		for (let k = 0; ai3 && k < 6 && r.metNeed.length; k++) { if (!await altLoadMet(P, r.metNeed, progress)) break; r = sim0(); }
+		return r;
+	};
 	let result, fundingLabel = '펀딩비 미반영';
-	if (fundingMode === 'off') result = sim();
+	if (fundingMode === 'off') result = await sim();
 	else if (fundingMode !== 'actual') {
 		const fixed = fixedFundingEvents(warmStart, gridEnd + HOUR);
 		altSetFunding(P, new Map(symbols.map(symbol => [symbol, fixed])));
-		result = sim();
+		result = await sim();
 		fundingLabel = '고정 펀딩비 0.01% / 8시간';
 	} else {
 		// 펀딩비가 잔고(증거금 여유·계좌 소진)에 영향을 주므로 시뮬레이션 안에서 정산한다.
@@ -2068,7 +2379,7 @@ async function runAltBacktest({ start, end, commission, leverage, fundingMode, c
 		const isCovered = (symbol, a, b) => (covered.get(symbol) || []).some(([x, y]) => x <= a && b <= y);
 		let fetched = 0;
 		for (let round = 0; round < 8; round++) {
-			result = sim();
+			result = await sim();
 			const need = new Map();
 			for (const trade of result.trades) {
 				const a = trade.entryTime - HOUR, b = trade.exitTime + HOUR;
@@ -2121,20 +2432,21 @@ async function runAltBacktest({ start, end, commission, leverage, fundingMode, c
 		`동시 보유 롱 최대 ${caps12[1]} · 숏 최대 ${caps12[-1]} · 한 봉 새 진입 최대 ${ALT_V12.newPerBar}종목 · 다음 봉 시가 진입 · 신호 강도 큰 순 · 같은 종목 재진입 ${ALT2.cool}시간 대기`;
 	const WS4 = ALT_FAMILY.WS4, M3 = ALT_FAMILY.M3, M4 = ALT_FAMILY.M4, P4 = ALT_FAMILY.P4;
 	const rulesAi3 = `신호 강도 큰 순 · 한 봉 새 진입 최대 ${ALT_AI3.newPerBar}종목 (${sideText}) / ` +
-		`숏 WS4 ${WS4.label}: 최근 ${WS4.L}시간 최고가가 ${WS4.L}시간 전 종가보다 +${WS4.X}% 이상 + 신호 봉 윗꼬리가 봉 길이의 ${WS4.Y * 100}% 이상 + 신호 봉 거래대금이 직전 ${WS4.vn}봉 평균의 ${WS4.vmin}배 이상 → 손절 ${WS4.stop}×ATR · 익절 ${WS4.tgtAtr}×ATR · ${WS4.be}×ATR 유리하면 손절을 진입가 − ${WS4.lock}×ATR로 · 수익 잠금 전 봉 마감가가 진입가보다 ${WS4.cut}×ATR 넘게 불리하면 그 봉 종가에 조기 손절 · 최대 ${WS4.hold}시간 / ` +
-		`롱 M3 ${M3.label}: 종가가 ${M3.L}시간 전보다 +${M3.X}% 이상 + 직전 ${M3.brk}봉 최고가 돌파 + 신호 봉 거래대금이 직전 ${M3.vn}봉 평균의 ${M3.vmin}배 이상 → 손절 ${M3.stop}×ATR · 익절 ${M3.tgtAtr}×ATR · ${M3.be}×ATR 유리하면 손절을 진입가(본전)로 · 최대 ${M3.hold}시간 / ` +
+		`숏 WS4 ${WS4.label}: 최근 ${WS4.L}시간 최고가가 ${WS4.L}시간 전 종가보다 +${WS4.X}% 이상 + 신호 봉 윗꼬리가 봉 길이의 ${WS4.Y * 100}% 이상 + 신호 봉 거래대금이 직전 ${WS4.vn}봉 평균의 ${WS4.vmin}배 이상 → 손절 ${WS4.stop}×ATR · 익절 ${WS4.tgtAtr}×ATR · ${WS4.be}×ATR 유리하면 손절을 진입가 − ${WS4.lock}×ATR로 · 수익 잠금 전 봉 마감가가 진입가보다 ${WS4.cut}×ATR 넘게 불리하면 그 봉 종가에 조기 손절 · 진입가 − ${ALT_AI3_PART36.WS4[0]}×ATR에서 수량의 ${ALT_AI3_PART36.WS4[1] * 100}%(거래소 단위로 내림) 먼저 익절(손절은 그대로) · 최대 ${WS4.hold}시간 / ` +
+		`롱 M3 ${M3.label}: 종가가 ${M3.L}시간 전보다 +${M3.X}% 이상 + 직전 ${M3.brk}봉 최고가 돌파 + 신호 봉 거래대금이 직전 ${M3.vn}봉 평균의 ${M3.vmin}배 이상 → 손절 ${M3.stop}×ATR · 익절 ${M3.tgtAtr}×ATR · ${M3.be}×ATR 유리하면 손절을 진입가(본전)로 · 최대 ${M3.hold}시간 · 신호 봉 전 ${M3.crowd[0]}시간 감시 종목 M3 신호가 ${M3.crowd[1]}건 이상이면 M3 진입 안 함 · M3 동시 최대 ${M3.maxPos}종목 / ` +
 		`롱 M4 ${M4.label}: BTCUSDT 1시간봉 종가 > 최근 ${ALT_REGIME11.sma}봉(20일) 평균일 때만 · 종가가 ${M4.L}시간 전보다 +${M4.X}% 이상 + 직전 ${M4.brk}봉 최고가 돌파 → 손절 ${M4.stop}×ATR · 상승폭만큼 더 오르면 익절 · 최대 ${M4.hold}시간 / ` +
 		`숏 P4 ${P4.label}: BTCUSDT 1시간봉 종가 ≤ 최근 ${ALT_REGIME11.sma}봉 평균일 때만 · 최근 ${P4.L}시간 최고가가 ${P4.L}시간 전 종가보다 +${P4.X}% 이상 + 종가가 직전 ${P4.brk}봉 최저가 이탈 → 손절 ${P4.stop}×ATR · ${P4.L}시간 전 가격 쪽으로 ${P4.tgt * 100}% 되돌리면 익절 · 최대 ${P4.hold}시간 / ` +
-		`수량: 손절에 걸려도 ${compound ? '평가 자산' : '투자 금액'}의 ${ALT_AI3.risk * 100}%(숏② P4는 ${ALT_FAMILY.P4.risk * 100}%)만 잃도록 정하고 최대 ${compound ? '평가 자산' : '투자 금액'}/${slots} × 레버리지 · 수익 잠금 · 본전 잠금은 봉 마감 때 판단해 다음 봉부터 적용 · 봉 마감 순서: 보유 시간 청산 → 조기 손절 → 수익 잠금 · 다음 봉 시가 진입 · 같은 종목 재진입 대기 없음 · 다른 전략이 가진 종목은 실거래에서 다음 순위로 대체`;
+		`수량: 손절에 걸려도 ${compound ? '평가 자산' : '투자 금액'}의 ${+(ALT_AI3_V36.risk * 100).toFixed(2)}%(숏② P4는 ${+(ALT_AI3_V36.P4 * 100).toFixed(3)}%)만 잃도록 정하고 최대 ${compound ? '평가 자산' : '투자 금액'}/${slots} × ${ALT_AI3_V36.capMult} × 레버리지 · 진입 크기 × 낙폭 배수(봉 마감 평가 자산이 최고값보다 ${compound ? '최고값' : '투자 금액'}의 ${ALT_AI3_SIZE36.dd[0]}% 이하로 줄었으면 1배 · ${ALT_AI3_SIZE36.dd[1]}% 이상 ${ALT_AI3_SIZE36.dd[2]}배 · 사이는 직선) × BTC 변동성 배수(BTC 1시간 로그 수익률 ${ALT_AI3_SIZE36.bvol[0]}봉 표준편차가 그 ${ALT_AI3_SIZE36.bvol[1]}봉 평균의 ${ALT_AI3_SIZE36.bvol[2]}배 초과면 ${ALT_AI3_SIZE36.bvol[3]}배) × 신호 크기 배수(판단 봉 마감 기준 · 롱숏 비율 · 미결제약정은 마감 5분 전 5분 통계 · 자료가 없으면 그 규칙만 건너뜀: ${altSigText()}) · 수익 잠금 · 본전 잠금은 봉 마감 때 판단해 다음 봉부터 적용 · 봉 마감 순서: 보유 시간 청산 → 조기 손절 → 수익 잠금 · 다음 봉 시가 진입 · 같은 종목 재진입 대기 없음 · 다른 전략이 가진 종목은 실거래에서 다음 순위로 대체`;
 	const rules = ai3 ? rulesAi3 : v12 ? rules12 : v11 ? rules11 : `B 급락 후 반등 돌파: ${B.L}시간 전 종가보다 최근 ${B.L}시간 최저가가 −${B.X}% 이상 + 종가가 직전 ${B.brk}봉 최고가 돌파 → 롱, 손절 ${B.stop}×ATR · 급락분 ${B.tgt * 100}% 회복 시 익절 · 최대 ${B.hold}시간` +
 		` / M 급등 추세 연장: 종가가 ${M.L}시간 전 종가보다 +${M.X}% 이상 + 직전 ${M.brk}봉 최고가 돌파(신고가) → 롱, 손절 ${M.stop}×ATR · 상승폭만큼 더 오르면 익절 · 최대 ${M.hold}시간` +
 		` · 다음 봉 시가 진입 · 신호 강도 큰 순 · 같은 종목 재진입 ${ALT2.cool}시간 대기`;
 	const famLine = (k, name) => { const f = famStats(k); return `${name} ${k} ${f.n}건 ${money(f.pnl)} (승률 ${f.win.toFixed(1)}%)`; };
 	const famText = ai3 ? [famLine('WS4', '숏'), famLine('M3', '롱'), famLine('M4', '롱'), famLine('P4', '숏')].join(' · ') : v12 ? `롱① M2 ${famStats('M2').n}건 ${money(famStats('M2').pnl)} (승률 ${famStats('M2').win.toFixed(1)}%) · 롱② B2 ${famStats('B2').n}건 ${money(famStats('B2').pnl)} (승률 ${famStats('B2').win.toFixed(1)}%) · 숏 P ${famStats('P').n}건 ${money(famStats('P').pnl)} (승률 ${famStats('P').win.toFixed(1)}%)`
 		: `${v11 ? '롱' : 'B'} ${fb.n}건 ${money(fb.pnl)} (승률 ${fb.win.toFixed(1)}%) · ${v11 ? '숏' : 'M'} ${fm.n}건 ${money(fm.pnl)} (승률 ${fm.win.toFixed(1)}%)`;
-	const validationText = `${ai3 ? 'AI3 알트코인 급등 반전 개정 v33 (숏 2종 + 롱 2종 · 거래당 위험 1.5%, 숏② P4 0.5% · WS4 조기 손절 · M3 본전 잠금 · 최대 5종목)' : v12 ? '알트코인 급등락 추세추종 V1.2 (롱 2종 + 숏 1종 · 국면 전환 · 거래량 확인)' : v11 ? '알트코인 급등락 추세추종 V1.1 (롱·숏 국면 전환)' : '알트코인 급등락 추세추종 V1.0 (롱 전용)'} · 투자 금액 $${fmtUsd(capital)} · 최대 ${slots}종목 · 종목당 증거금 ${compound ? '평가 자산' : '투자 금액'}/${slots} (시작 $${fmtUsd(margin)} × ${lev}배 = 포지션 $${fmtUsd(margin * lev)}) · 매시간 24시간 거래대금 1~${ALT2.top}위 알트 감시 (선물 ${eligibleCount}종목 중 후보 ${symbols.length}종목). ${rules}. ` +
+	const validationText = `${ai3 ? 'AI3 알트코인 급등 반전 개정 v36 (숏 2종 + 롱 2종 · 거래당 위험 1.7%, 숏② P4 0.567% · WS4 1/3 익절 · WS4 조기 손절 · M3 본전 잠금 · M3 쏠림 필터 · M3 최대 3종목 · 진입 크기: 낙폭 · BTC 변동성 · 주문 흐름 · 롱숏 비율 · 최대 5종목)' : v12 ? '알트코인 급등락 추세추종 V1.2 (롱 2종 + 숏 1종 · 국면 전환 · 거래량 확인)' : v11 ? '알트코인 급등락 추세추종 V1.1 (롱·숏 국면 전환)' : '알트코인 급등락 추세추종 V1.0 (롱 전용)'} · 투자 금액 $${fmtUsd(capital)} · 최대 ${slots}종목 · 종목당 증거금 ${compound ? '평가 자산' : '투자 금액'}/${slots} (시작 $${fmtUsd(margin)} × ${lev}배 = 포지션 $${fmtUsd(margin * lev)}) · 매시간 24시간 거래대금 1~${ALT2.top}위 알트 감시 (선물 ${eligibleCount}종목 중 후보 ${symbols.length}종목). ${rules}. ` +
 		`결과: ${famText}${ai3 ? ` · 청산 이유 ${Object.entries(result.trades.reduce((m, x) => { const r = x.reason.replace(/^\[[^\]]*\] /, ''); m[r] = (m[r] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]).map(([r, n]) => `${r} ${n}건`).join(' · ')}` : ''} · 거래 종목 ${uniqueSymbols}개 · 평균 보유 ${avgHold.toFixed(1)}시간 · 강제청산 ${result.liquidations}건${result.halted ? ' · 계좌 자산이 0이 되어 거래 중단' : ''}${result.openAtEnd ? ` · 기간 종료 시 보유 ${result.openAtEnd}건은 종가 청산` : ''}. ` +
 		`${fundingLabel} · 펀딩비 순${result.fundingTotal >= 0 ? '지불' : '수령'} ${money(-result.fundingTotal)}. 복리 ${compound ? 'ON' : 'OFF'}. ` +
+		(ai3 ? `v36 신호 크기 자료: 현물 1시간봉 ${spotInfo && spotInfo.ok ? `짝 ${spotInfo.paired}종목${spotInfo.failed ? ` · 받지 못한 ${spotInfo.failed}종목은 현물 비중 규칙 건너뜀` : ''} (현물 짝이 없는 종목은 현물 비중 0)` : `받지 못함 (${spotInfo?.msg || '오류'} — 현물 비중 규칙 모두 건너뜀)`} · 롱숏 비율 · 미결제약정 5분 통계(data.binance.vision 일별 파일, 파일이 아직 없는 최근 3일은 바이낸스 선물 API) ${P.metDays.size}일${P.metFailed ? ` · 받지 못한 ${P.metFailed}일은 그 규칙 건너뜀` : ''}${result.metNeed.length ? ` · 아직 확인하지 못한 날 ${result.metNeed.length}개` : ''} (공개 5분 통계는 2021-12 무렵부터라 그 전에는 롱숏 · 미결제약정 규칙 없이 계산). ` : '') +
 		`수량은 실거래처럼 거래소 시장가 수량 단위로 내리고 최소 주문 금액 미만이면 진입하지 않습니다(현재 거래소 규칙 기준). 실거래(SIKJIN Real Trader)도 같은 규칙·같은 계산식이며, 실거래 VS 시뮬레이션 비교 화면에서 거래 단위로 맞춰 볼 수 있습니다. 현재 상장 중인 선물만 받을 수 있어 기간 중 상장폐지된 종목은 빠져 있습니다(생존 편향).`;
 	const rowsBySymbol = new Map();
 	for (const symbol of new Set(result.trades.map(trade => trade.symbol))) {
@@ -4104,27 +4416,31 @@ const STRATEGY_GUIDES = {
 	},
 	ai3alt: {
 		title: 'AI3 (알트코인 급등 반전 · 롱숏 · 최대 5종목)',
-		tagline: '바이낸스 USDT 무기한 선물 알트 · 1시간봉 전용 · 매시간 거래대금 1~50위 감시 · 숏 2종 + 롱 2종 · 거래당 손절 위험 1.5%(숏② P4 0.5%) · 손실은 짧게(WS4 조기 손절) · 이익은 크게(M3 본전 잠금) · 최대 5종목 · 5년 매년 +117% 이상 · 매년 MDD 고점 대비 −23% 이내(1배·복리 OFF · 펀딩비 포함)',
+		tagline: '바이낸스 USDT 무기한 선물 알트 · 1시간봉 전용 · 매시간 거래대금 1~50위 감시 · 숏 2종 + 롱 2종 · 거래당 손절 위험 1.7%(숏② P4 0.567%) · 손실은 짧게(WS4 조기 손절 · 1/3 익절) · 이익은 크게(M3 본전 잠금) · 쏠리면 쉼(M3 쏠림 필터) · 잃는 중 · BTC 급변 때는 작게 · 주문 흐름 · 롱숏 비율로 크기 조절(v36) · 최대 5종목 · 5년 매년 +114% 이상 · 매년 MDD 투자 금액 대비 −12% 이내(1배·복리 OFF · 펀딩비 포함)',
 		tags: [
 			'다종목 포트폴리오',
 			'1시간봉 전용',
 			'숏 2종 + 롱 2종',
-			'거래당 위험 1.5% (P4 0.5%)',
+			'거래당 위험 1.7% (P4 0.567%)',
 			'조기 손절 · 본전 잠금 (v33)',
+			'M3 쏠림 필터 · 최대 3종목 (v34)',
+			'낙폭 · BTC 변동성 진입 크기 조절 (v35)',
+			'주문 흐름 · 롱숏 비율 크기 · WS4 1/3 익절 (v36)',
 			'레버리지 1배 · 복리 OFF 권장',
 			'상장폐지 종목 포함 5년 검증',
 		],
 		stats: [
-			['5년 수익률 (1배·복리 OFF · 펀딩비 포함)', '+811%', 'positive'],
-			['MDD (5년 연속 · 고점 대비)', '−14.4%', 'negative'],
-			['평균 수익 / 손실 거래 (투자 금액 대비)', '+1.03% / −0.82%'],
-			['승률', '52.3%'],
-			['거래 수', '월 약 93건'],
-			['연도별 (2022~2026, 매년 새로 시작 · 펀딩비 포함)', '+117 / +129 / +145 / +226 / +179%'],
-			['플러스인 달', '50 / 60 (83%)'],
-			['7년 MDD (2020~2026 · 2021년 알트 대폭등장)', '−41.7%', 'negative'],
+			['5년 수익률 (1배·복리 OFF · 펀딩비 포함)', '+849%', 'positive'],
+			['MDD (5년 연속 · 투자 금액 대비)', '−11.9%', 'negative'],
+			['MDD (5년 연속 · 고점 대비)', '−8.1%', 'negative'],
+			['평균 수익 / 손실 거래 (투자 금액 대비)', '+0.74% / −0.53%'],
+			['승률', '54.2%'],
+			['거래 수', '월 약 90건'],
+			['연도별 (2022~2026, 매년 새로 시작 · 펀딩비 포함)', '+162 / +172 / +115 / +217 / +178%'],
+			['플러스인 달', '55 / 60 (92%)'],
+			['7년 MDD (2020~2026 · 투자 금액 대비 · 2021년 알트 대폭등장 포함)', '−16.9%', 'negative'],
 		],
-		lead: 'AI3 개정판은 <b>알트코인 급등락 추세추종 V1.2보다 매년 수익이 고르고 낙폭이 작게</b> 다시 찾은 전략입니다. 처음 AI3는 연 +170% 이상이었지만 2025년 MDD가 −85%까지 커졌습니다. 개정판은 <b>거래마다 손절에 걸려도 투자 금액의 1.5%만 잃도록 포지션 크기를 정하고</b>, 급등 윗꼬리 반전 숏에 V1.2의 강한 계열(롱 M2 · 숏 P)을 BTC 국면에 맞춰 더했습니다. 상장폐지 종목까지 포함한 <b>알트 659종목의 1시간봉</b>으로 각 해를 따로 새로 시작해 시험했고, 넓은 탐색 3,000가지를 포함한 수천 가지 조합 중 고른 결과입니다. <b>2026-12-23 개정(v32)</b>: 숏② P4(급등 후 붕괴)는 작은 수익이 여러 번 · 큰 손실이 가끔인 계열이라(승률 81% · 5년 수익 기여 +11%) <b>P4만 거래당 위험을 0.5%로</b> 줄였습니다. 5년 수익은 +738 → +716%(펀딩비 포함)로 조금 줄고, 2020~2026 7년 MDD는 고점 대비 −61 → −50%로 줄었습니다. <b>2026-12-26 개정(v33) — 손실은 짧게 · 이익은 크게</b>: 실거래에서 승률은 높지만 이익은 작고(롱① M3가 2×ATR 오른 뒤 진입가 + 0.5×ATR 수익 잠금에 자주 걸림) 손실은 큰(숏① WS4가 처음부터 불리한 거래도 손절 2×ATR까지 버팀) 모습을 보고, <b>WS4 조기 손절</b>(수익 잠금 전 봉 마감가가 진입가보다 1×ATR 넘게 불리하면 그 봉에 청산)과 <b>M3 본전 잠금</b>(2×ATR 유리해지면 손절을 진입가로 옮겨 6×ATR 목표까지 더 가게 함)을 넣었습니다. 5년(펀딩비 포함) 평균 수익 거래 +0.84 → <b>+1.03%</b>, 평균 손실 거래 −1.13 → <b>−0.82%</b>(투자 금액 대비), 수익 +716 → <b>+811%</b>, 7년 MDD 고점 대비 −50 → <b>−42%</b>. 승률은 64 → 52%로 내려가는데, 본전 손절이 수수료만큼 작은 손실로 세어지기 때문입니다. 5종목 · 1배 · 복리 OFF · 수수료 0.05% · 실제 펀딩비 기준 <b>매년 +117 ~ +226%, 매년 MDD 고점 대비 −10 ~ −23%</b>입니다.',
+		lead: 'AI3 개정판은 <b>알트코인 급등락 추세추종 V1.2보다 매년 수익이 고르고 낙폭이 작게</b> 다시 찾은 전략입니다. 처음 AI3는 연 +170% 이상이었지만 2025년 MDD가 −85%까지 커졌습니다. 개정판은 <b>거래마다 손절에 걸려도 투자 금액의 1.5%만 잃도록 포지션 크기를 정하고</b>, 급등 윗꼬리 반전 숏에 V1.2의 강한 계열(롱 M2 · 숏 P)을 BTC 국면에 맞춰 더했습니다. 상장폐지 종목까지 포함한 <b>알트 659종목의 1시간봉</b>으로 각 해를 따로 새로 시작해 시험했고, 넓은 탐색 3,000가지를 포함한 수천 가지 조합 중 고른 결과입니다. <b>2026-12-23 개정(v32)</b>: 숏② P4(급등 후 붕괴)는 작은 수익이 여러 번 · 큰 손실이 가끔인 계열이라(승률 81% · 5년 수익 기여 +11%) <b>P4만 거래당 위험을 0.5%로</b> 줄였습니다. 5년 수익은 +738 → +716%(펀딩비 포함)로 조금 줄고, 2020~2026 7년 MDD는 고점 대비 −61 → −50%로 줄었습니다. <b>2026-12-26 개정(v33) — 손실은 짧게 · 이익은 크게</b>: 실거래에서 승률은 높지만 이익은 작고(롱① M3가 2×ATR 오른 뒤 진입가 + 0.5×ATR 수익 잠금에 자주 걸림) 손실은 큰(숏① WS4가 처음부터 불리한 거래도 손절 2×ATR까지 버팀) 모습을 보고, <b>WS4 조기 손절</b>(수익 잠금 전 봉 마감가가 진입가보다 1×ATR 넘게 불리하면 그 봉에 청산)과 <b>M3 본전 잠금</b>(2×ATR 유리해지면 손절을 진입가로 옮겨 6×ATR 목표까지 더 가게 함)을 넣었습니다. 5년(펀딩비 포함) 평균 수익 거래 +0.84 → <b>+1.03%</b>, 평균 손실 거래 −1.13 → <b>−0.82%</b>(투자 금액 대비), 수익 +716 → <b>+811%</b>, 7년 MDD 고점 대비 −50 → <b>−42%</b>. 승률은 64 → 52%로 내려가는데, 본전 손절이 수수료만큼 작은 손실로 세어지기 때문입니다. <b>2026-12-26 개정(v34) — 쏠릴 때는 쉬기</b>: v33의 큰 낙폭은 대부분 롱① M3가 짧은 기간에 여러 종목에서 한꺼번에 진입해 줄줄이 손절된 때였습니다(2021-02 ~ 08 M3 손익 −35%, 2026-09-28 ~ 10-05 M3 24건 중 14건 손절). 그래서 <b>직전 24시간 감시 종목에서 M3 신호가 10건 이상 나왔으면 M3 진입을 쉬고(쏠림 필터)</b>, <b>M3는 동시에 최대 3종목</b>까지만 듭니다. 5년(펀딩비 포함) MDD 투자 금액 대비 −29.8 → <b>−23.9%</b>(고점 대비 −14.4 → −13.4%), 가장 나쁜 달 −14.1 → <b>−11.4%</b>, 7년 MDD 고점 대비 −42 → <b>−29%</b>이고, 수익은 +811 → +799%로 거의 같습니다. <b>2026-12-27 개정(v35) — 잃는 중이거나 BTC가 거칠 때는 작게</b>: v34의 5년 MDD(투자 금액 대비 −23.9%)는 신호를 10%씩 다르게 뺀 9가지 경로 중 가장 좋은 값이었고(9가지 평균 −27.4%, 가장 나쁜 경로 −37.8%), 계열 한도 · 손실 뒤 쉬기 같은 진입 규칙을 더 바꾸는 것은 효과가 없거나 나빴습니다. 그래서 신호와 청산은 그대로 두고 <b>진입 크기만</b> 두 가지로 줄입니다: ① <b>낙폭</b> — 봉 마감 평가 자산이 그동안의 최고값보다 투자 금액의 4% 넘게 줄었으면 줄어든 만큼 작게(12% 이상이면 0.6배), ② <b>BTC 변동성</b> — BTC 1시간봉의 72시간 변동성이 30일 평균의 1.6배를 넘으면 절반. 5년(펀딩비 포함) MDD 투자 금액 대비 −23.9 → <b>−17.5%</b>(고점 대비 −13.4 → −10.0%), 가장 나쁜 달 −11.4 → <b>−7.2%</b>, 9가지 경로 평균 MDD −27.4 → <b>−20.5%</b>, 7년 MDD 고점 대비 −29 → <b>−22%</b>이고, 대신 수익은 +799 → <b>+689%</b>로 줄었습니다. <b>2026-12-27 개정(v36) — 수익은 지키고 MDD만 줄이기</b>: v35는 MDD를 줄였지만 수익도 줄었습니다. 그래서 신호와 청산 규칙은 그대로 두고, <b>신호마다 그 순간의 주문 흐름과 롱숏 쏠림을 보고 크기를 나눴습니다</b>: ① <b>주문 흐름</b> — 판단 봉에서 시장가 매수가 약한 M3 · M4 돌파와 현물 거래가 거의 없는(선물만 과열된) 알트의 WS4 숏은 작게, 24시간 거래대금 상위 7%인 M3는 크게, ② <b>롱숏 쏠림의 반대편</b> — 바이낸스 전체 계정 롱숏 비율이 1 이상(롱 계정이 더 많음)이면 M3 · M4 롱을, 1 미만이면 WS4 숏을 절반으로, 상위 트레이더 포지션이 전체 계정보다 덜 롱이면 M3를 절반으로, 미결제약정이 1시간에 11.3% 넘게 늘어난 WS4 숏은 1.3배로. 또 ③ <b>WS4는 1×ATR 유리해지면 수량의 1/3을 먼저 익절</b>하고, ④ 거래당 위험 1.5 → <b>1.7%</b>(종목 상한 × 1.5), 낙폭 배수 4 → 12% · 0.6배를 <b>6 → 16% · 0.3배</b>로 바꿨습니다. 5년(펀딩비 포함) 수익 +689 → <b>+849%</b>(v34 +799%보다 높음), MDD 투자 금액 대비 −17.5 → <b>−11.9%</b>(고점 대비 −10.0 → −8.1%), 가장 나쁜 달 −7.2 → <b>−6.0%</b>, 플러스인 달 50 → <b>55</b>/60, 7년 MDD 투자 금액 대비 −22.6 → <b>−16.9%</b>입니다. 5종목 · 1배 · 복리 OFF · 수수료 0.05% · 실제 펀딩비 기준 <b>매년 +115 ~ +217%, 매년 MDD 투자 금액 대비 −10 ~ −12%</b>입니다.',
 		sections: [
 			{
 				title: '핵심 아이디어',
@@ -4132,37 +4448,40 @@ const STRATEGY_GUIDES = {
 					'<b>급등 뒤 윗꼬리 = 매도 세력</b>: 알트가 짧은 시간에 크게 오른 뒤 거래량이 터진 긴 윗꼬리를 남기면 그 고점이 쉽게 다시 오지 않습니다(숏① WS4, 수익의 가장 큰 몫).',
 					'<b>거래량이 받쳐 주는 급등은 더 간다</b>: 이틀 새 +30% 이상 오르며 신고가를 낸 알트 가운데 거래대금이 평소의 3배 이상인 것만 따라 삽니다(롱① M3).',
 					'<b>국면에 맞춘 V1.2 계열</b>: BTC가 20일 평균 위면 +50% 급등 추세 연장 롱(롱② M4 = V1.2 M2), 아래면 급등 후 붕괴 숏(숏② P4 = V1.2 P)을 함께 씁니다. 서로 다른 시기에 수익이 나서 곡선이 고르게 됩니다.',
-					'<b>거래당 위험 고정</b>: 포지션 금액 = min(투자 금액 ÷ 종목 수 × 레버리지, 투자 금액 × 위험 % ÷ 손절 거리 비율), 위험 % = <b>1.5%</b>(숏② P4만 <b>0.5%</b>). 변동성이 큰 종목은 작게 들어가 한 거래의 손실이 투자 금액의 약 1.5%(P4 0.5%)를 넘지 않습니다(5년 최대 손실 거래 −1.5%, 펀딩비 포함 −2.1%).',
+					'<b>거래당 위험 고정</b>: 포지션 금액 = min(투자 금액 ÷ 종목 수 × 1.5 × 레버리지, 투자 금액 × 위험 % ÷ 손절 거리 비율), 위험 % = <b>1.7%</b>(숏② P4만 <b>0.567%</b> = 1/3). 변동성이 큰 종목은 작게 들어가 한 거래의 손실이 투자 금액의 약 1.7%(P4 0.567%) × 크기 배수를 넘지 않습니다(5년 최대 손실 거래 펀딩비 포함 −2.6% — 크기 배수 1.5배인 M3).',
+					'<b>쏠림의 반대편 · 주문 흐름</b>(v36): 개미 계정이 한쪽으로 쏠린 방향의 신호, 시장가 매수가 약한 돌파, 현물 없이 선물만 과열된 급등은 작게 들어가고, 거래대금이 아주 큰 돌파와 미결제약정이 급증한 급등의 숏은 크게 들어갑니다. 신호와 청산은 그대로라 거래 수는 같고, 나쁜 거래의 손실이 이익보다 더 많이 줄었습니다(5년 M3 ATR 손절 −826 → −574%, 목표가 익절 +1,152 → +1,022%).',
 				],
 			},
 			{
 				title: '전략 규칙',
 				items: [
 					'<b>감시 대상</b>: 매 정시 직전 24시간 거래대금 합 <b>1~50위</b> 알트(BTC·ETH 등 대형·스테이블 제외, <b>상장 168시간(7일) 미만 제외</b>).',
-					'<b>숏① WS4 급등 윗꼬리 반전</b>: 최근 12시간 최고가가 12시간 전 종가보다 <b>+10% 이상</b> + 신호 봉 윗꼬리(고가 − 종가)가 봉 길이의 <b>60% 이상</b> + 신호 봉 거래대금이 직전 24봉 평균의 <b>6배 이상</b> → 숏. 손절 <b>2×ATR</b>, 익절 <b>6×ATR</b>, 2×ATR 유리해지면 손절을 <b>진입가 − 0.5×ATR</b>로(수익 잠금), 최대 <b>120시간</b>. <b>조기 손절</b>(v33): 수익 잠금 전에 봉 마감가가 진입가보다 <b>1×ATR 넘게 불리</b>하면(진입가 + 1×ATR 위에서 마감) 그 봉 종가에 청산합니다(실거래: 마감 직후 시장가).',
-					'<b>롱① M3 거래량 급등 추세</b>: 종가가 48시간 전 종가보다 <b>+30% 이상</b> + 종가로 <b>직전 48봉 최고가 돌파</b> + 거래대금 직전 24봉 평균의 <b>3배 이상</b> → 롱. 손절 <b>3×ATR</b>, 익절 <b>6×ATR</b>, 2×ATR 유리해지면 손절을 <b>진입가(본전)</b>로(v33 본전 잠금 · 걸리면 "본전 손절" · 전에는 진입가 + 0.5×ATR), 최대 <b>120시간</b>.',
+					'<b>숏① WS4 급등 윗꼬리 반전</b>: 최근 12시간 최고가가 12시간 전 종가보다 <b>+10% 이상</b> + 신호 봉 윗꼬리(고가 − 종가)가 봉 길이의 <b>60% 이상</b> + 신호 봉 거래대금이 직전 24봉 평균의 <b>6배 이상</b> → 숏. 손절 <b>2×ATR</b>, 익절 <b>6×ATR</b>, 2×ATR 유리해지면 손절을 <b>진입가 − 0.5×ATR</b>로(수익 잠금), 최대 <b>120시간</b>. <b>조기 손절</b>(v33): 수익 잠금 전에 봉 마감가가 진입가보다 <b>1×ATR 넘게 불리</b>하면(진입가 + 1×ATR 위에서 마감) 그 봉 종가에 청산합니다(실거래: 마감 직후 시장가). <b>1/3 익절</b>(v36): 가격이 <b>진입가 − 1×ATR</b>에 닿으면 수량의 <b>33%</b>(거래소 수량 단위로 내림, 최소 수량 미만이면 없음)를 그 가격에 먼저 익절합니다(실거래: 진입 직후 거래소 익절 주문). 손절 · 수익 잠금 · 조기 손절은 그대로이고 목표가 익절은 남은 수량에 겁니다. 한 봉에 손절가와 1/3 익절가가 모두 닿으면 손절로 봅니다.',
+					'<b>롱① M3 거래량 급등 추세</b>: 종가가 48시간 전 종가보다 <b>+30% 이상</b> + 종가로 <b>직전 48봉 최고가 돌파</b> + 거래대금 직전 24봉 평균의 <b>3배 이상</b> → 롱. 손절 <b>3×ATR</b>, 익절 <b>6×ATR</b>, 2×ATR 유리해지면 손절을 <b>진입가(본전)</b>로(v33 본전 잠금 · 걸리면 "본전 손절" · 전에는 진입가 + 0.5×ATR), 최대 <b>120시간</b>. <b>쏠림 필터</b>(v34): 신호 봉 바로 전 24시간(신호 봉 제외) 동안 감시 종목(그 시각의 거래대금 1~50위 · 상장 7일 이상)에서 나온 M3 신호 수(시간마다 M3 신호를 낸 종목 수의 합)가 <b>10건 이상</b>이면 그 봉의 M3 신호로는 진입하지 않습니다. 또 M3는 <b>동시에 최대 3종목</b>까지만 보유합니다. 이렇게 건너뛴 신호는 자리를 쓰지 않아 다음 순위 신호가 들어갑니다.',
 					'<b>롱② M4 급등 추세 연장</b>(BTCUSDT 1시간봉 종가가 <b>최근 480봉(20일) 평균보다 클 때만</b>): 종가가 48시간 전 종가보다 <b>+50% 이상</b> + 종가로 <b>직전 48봉 최고가 돌파</b> → 롱. 손절 <b>10×ATR</b>, 익절 = 진입가 + (진입가 − 48시간 전 종가), 최대 <b>72시간</b>.',
 					'<b>숏② P4 급등 후 붕괴</b>(BTC 종가가 <b>20일 평균 이하일 때만</b>): 최근 12시간 최고가가 12시간 전 종가보다 <b>+20% 이상</b> + 종가가 <b>직전 3봉 최저가 이탈</b> → 숏. 손절 <b>3×ATR</b>, 익절 = 12시간 전 종가 쪽으로 <b>30% 되돌림</b>, 최대 <b>48시간</b>, 거래당 위험 <b>0.5%</b>(다른 계열의 1/3).',
 					'<b>순서</b>: 같은 시간에 신호가 여러 개면 <b>신호 강도(급등 %) 큰 순</b>(V1.x와 같음), 빈 자리만큼 진입하되 <b>한 봉에 새로 최대 2종목</b>. 신호 봉 마감 직후(다음 봉 시가) 시장가 진입. 같은 종목도 청산 후 바로 재진입 가능(대기 없음).',
 					'<b>ATR</b> = 신호 봉까지 14개 1시간봉 True Range 단순 평균(진입 시 고정, 계산할 수 없으면 그 신호는 건너뜀). 수익 잠금 · 본전 잠금은 봉 마감 때 판단해 다음 봉부터 적용하며, 이미 그 가격을 지났으면 다음 봉 시가에 청산합니다. 봉 마감 때 하는 일의 순서: 최대 보유 시간 청산 → 조기 손절 → 수익 잠금.',
-					'<b>자금</b>: 최대 <b>5종목</b>(1~5 선택). 종목당 포지션 = min(투자 금액 ÷ 종목 수 × 레버리지, 투자 금액 × 1.5%(P4 0.5%) ÷ (손절 배수 × ATR ÷ 가격)) — 복리 ON이면 투자 금액 대신 직전 평가 자산. 격리 마진, 남은 현금 한도 안에서만.',
+					'<b>자금</b>: 최대 <b>5종목</b>(1~5 선택). 종목당 포지션 = min(투자 금액 ÷ 종목 수 × 1.5 × 레버리지, 투자 금액 × 1.7%(P4 0.567%) ÷ (손절 배수 × ATR ÷ 가격)) — 복리 ON이면 투자 금액 대신 직전 평가 자산. 격리 마진, 남은 현금 한도 안에서만(v35까지는 상한 × 1, 위험 1.5% · P4 0.5%).',
+					'<b>진입 크기 조절</b>(v35): 위 포지션 금액에 <b>낙폭 배수 × BTC 변동성 배수</b>를 곱합니다(남은 현금 한도로 자른 뒤). <b>낙폭 배수</b>: 신호 봉 마감 때 평가 자산(투자 금액 + 실현 손익 + 그 봉 종가 기준 미실현 손익)이 그동안 봉 마감 평가 자산의 최고값보다 줄어든 비율 (투자 금액 대비 · 복리 ON이면 최고값 대비)이 <b>6% 이하면 ×1, 16% 이상이면 ×0.3</b>, 사이는 직선(11%면 ×0.65 · v35는 4% → 12% · ×0.6). <b>BTC 변동성 배수</b>: BTCUSDT 1시간봉 로그 수익률 72개의 표준편차가 그 값의 최근 720봉(30일) 평균의 <b>1.6배를 넘으면 ×0.5</b>(BTC 봉이 빠졌거나 기록이 모자라면 ×1). 새 진입 크기에만 쓰고 신호 · 청산 · 이미 연 포지션은 그대로입니다. 최고값은 첫 판단 봉부터 셉니다(실거래는 v35로 처음 판단한 봉부터, 재시작해도 이어감). 실거래 중 투자 금액이나 복리 설정을 바꾸면 그때의 낙폭 비율은 그대로 두고 최고값을 새 설정에 맞춥니다.',
+					'<b>신호 크기 배수</b>(v36): 위 크기에 판단 봉 마감 기준으로 아래 배수를 차례로 곱합니다(자료가 없으면 그 규칙만 건너뜀). <b>숏① WS4</b> — 현물 비중(신호 봉까지 3봉 현물 거래대금 ÷ 선물 거래대금, 현물 짝이 없으면 0) <b>6.8% 미만 ×0.25</b> · 전체 계정 롱숏 비율 <b>1 미만 ×0.5</b> · 미결제약정 1시간 <b>+11.3% 이상 ×1.3</b>. <b>롱① M3</b> — 판단 봉 시장가 매수 비율(시장가 매수 거래대금 ÷ 거래대금) <b>50.9% 미만 ×0.25</b> · 현물 비중이 그 시각 감시 종목 중 <b>위쪽 절반 ×0.5</b> · 24시간 거래대금이 감시 종목 중 <b>상위 7% ×1.5</b> · 전체 계정 롱숏 비율 <b>1 이상 ×0.5</b> · 상위 트레이더 포지션 롱숏 ÷ 전체 계정 롱숏 <b>1 미만 ×0.5</b>. <b>롱② M4</b> — 시장가 매수 비율 <b>51.55% 미만 ×0.5</b> · 전체 계정 롱숏 비율 <b>1 이상 ×0.5</b>. 숏② P4는 배수 없음. 롱숏 비율 · 미결제약정은 바이낸스 선물 공개 5분 통계의 <b>판단 봉 마감 5분 전(hh:55)</b> 값이고, 미결제약정 변화는 그 값 ÷ 1시간 전 값 − 1입니다. 현물 짝은 선물 이름에서 1000 · 1000000 · 1M 접두사를 뗀 이름부터 찾습니다. 시뮬레이터는 현물 1시간봉(바이낸스 현물 공개 API)과 5분 통계(data.binance.vision 일별 파일 — 진입을 판단한 날짜만, 파일이 아직 없는 최근 3일은 선물 공개 API)를 받아 계산하고, 실거래는 매 정시 직후 진입할 종목만 받습니다. 공개 5분 통계는 2021-12 무렵부터 있어 그 전에는 롱숏 · 미결제약정 규칙 없이 계산합니다.',
 					'<b>다른 전략과 함께</b>: 실거래에서 다른 전략(V1.x 등)이 가진 종목은 후보에서 빼고 다음 순위 종목으로 진입합니다(시뮬레이터는 AI3 하나만 계산하므로 이때는 달라질 수 있음).',
 				],
 			},
 			{
 				title: '연도별 결과 — V1.2와 비교 (5종목 · 1배 · 복리 OFF · 각 해 새로 시작 · 수수료 0.05%)',
 				paras: [
-					'<table style="border-collapse:collapse;margin:6px 0 10px;font-size:13px"><tr><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">연도</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">AI3 수익<br>펀딩비 포함</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">AI3 수익<br>펀딩비 제외</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">AI3 MDD<br>고점 대비</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">AI3 MDD<br>투자 금액 대비</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">AI3 플러스인 달</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">개정 전 v32<br>수익</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">V1.2 수익</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">V1.2 MDD</th></tr>'
-					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px">2022</td><td style="border:1px solid #d0d7de;padding:3px 8px">+117%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+120%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−14%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−17%</td><td style="border:1px solid #d0d7de;padding:3px 8px">8/12</td><td style="border:1px solid #d0d7de;padding:3px 8px">+130%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+36%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−21%</td></tr>'
-					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px">2023</td><td style="border:1px solid #d0d7de;padding:3px 8px">+129%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+125%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−16%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−17%</td><td style="border:1px solid #d0d7de;padding:3px 8px">10/12</td><td style="border:1px solid #d0d7de;padding:3px 8px">+99%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+49%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−32%</td></tr>'
-					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px">2024</td><td style="border:1px solid #d0d7de;padding:3px 8px">+145%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+143%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−10%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−15%</td><td style="border:1px solid #d0d7de;padding:3px 8px">10/12</td><td style="border:1px solid #d0d7de;padding:3px 8px">+130%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+102%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−18%</td></tr>'
-					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px">2025</td><td style="border:1px solid #d0d7de;padding:3px 8px">+226%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+203%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−23%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−23%</td><td style="border:1px solid #d0d7de;padding:3px 8px">10/12</td><td style="border:1px solid #d0d7de;padding:3px 8px">+207%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+95%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−55%</td></tr>'
-					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px">2026</td><td style="border:1px solid #d0d7de;padding:3px 8px">+179%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+184%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−17%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−23%</td><td style="border:1px solid #d0d7de;padding:3px 8px">12/12</td><td style="border:1px solid #d0d7de;padding:3px 8px">+146%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+290%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−39%</td></tr></table>',
-					'AI3는 개정(v33: WS4 조기 손절 · M3 본전 잠금 · P4 위험 0.5%) 기준이고 MDD와 플러스인 달은 펀딩비 포함 값입니다(2026년은 12-15까지). "개정 전 v32"는 같은 계산의 이전 규칙입니다. v33은 2023 ~ 2026년 4년 모두 v32보다 높고, <b>2022년(약세장)은 −12%p 낮습니다</b>(급등 알트가 한 번 더 튄 뒤 무너진 때가 많아, 1×ATR 불리할 때 판 숏이 그 뒤의 하락을 놓침). 2025년 MDD도 고점 대비 −18 → −23%로 커졌습니다(1 ~ 2월). V1.2 수치는 같은 연구 계산기로 V1.2를 5종목으로 돌린 값입니다(펀딩비 제외). 2026년만 V1.2가 더 높고, 나머지 4년은 AI3가 높으며 <b>MDD는 5년 모두 AI3가 작습니다</b>.',
-					'5년 연속(2022-01 ~ 2026-12-15) · 1배 · 복리 OFF · 실제 펀딩비 포함: <b>+811%, MDD 고점 대비 −14.4%</b>(투자 금액 대비 −29.8%), 강제청산 0, 승률 52.3%, <b>평균 수익 거래 +1.03% · 평균 손실 거래 −0.82%</b>(투자 금액 대비), 플러스인 달 50/60, 가장 좋은 달 +48.9%, 가장 나쁜 달 −14.1%(2025-01). 펀딩비 제외는 +789%, −14.9%(−34.8%). 개정 전 v32는 같은 계산으로 +716%, −13.3%(−29.0%), 승률 63.9%, 평균 수익 거래 +0.84% · 평균 손실 거래 −1.13%였습니다. 1배 · 복리 ON은 수익이 매우 커지지만 MDD 고점 대비 −27%. 2배 · 복리 OFF는 +839%로 조금 높지만 롱② M4의 넓은 손절(10×ATR) 때문에 <b>강제청산 38건</b>, 3배는 +802% · 165건이라 권장하지 않습니다.',
-					'계열별(5년 · 1배 · OFF · 펀딩비 포함): 숏① WS4 1,641건 +369%(v32 +332%) · 롱① M3 2,167건 +407%(v32 +350%) · 롱② M4 269건 +25% · 숏② P4 1,503건 +9%(승률 81.1%). 롱 2,436건 +432% · 숏 3,144건 +378%. 펀딩비를 빼면 WS4 +447% · M3 +307% · M4 +17% · P4 +18%(급등 알트 숏은 펀딩비를 내는 때가 많음).',
-					'<b>청산 이유</b>(5년 · 1배 · OFF · 펀딩비 포함, 투자 금액 대비 합계): 롱① M3 — 목표가 익절 505건 +1,527%(v32 419건 +1,263%) · ATR 손절 781건 −1,142% · 본전 손절 849건 +14%(v32 수익 잠금 905건 +217%). 숏① WS4 — 목표가 익절 174건 +608% · 120시간 보유 청산 231건 +454% · 수익 잠금 449건 +106% · ATR 손절 337건 −437% · <b>조기 손절 447건 −369%</b>(v32는 ATR 손절 672건 −878%, 한 건 평균 −1.31% → 조기 손절 −0.83%).',
-					'<b>2020~2021년을 넣은 7년(참고 · 규칙을 고르는 데 쓰지 않은 기간 포함)</b>: 2021-12 전에는 실제 펀딩비 자료가 없어 0.01%/8시간으로 가정했습니다. 7년 연속 +887%, MDD 투자 금액 대비 −47.8% · 고점 대비 −41.7%(2021-02-10 ~ 08-29), 가장 나쁜 달 2021-04 −24.1%. 연도별(새로 시작 아님, 이어서 계산): 2020 −27% · 2021 +104% · 2022 +117% · 2023 +128% · 2024 +149% · 2025 +225% · 2026 +191%. 2021년 알트 대폭등장에서 롱① M3 손절이 몰렸기 때문이며, 개정 전 v32는 같은 기간 +761%, −55.2% · −50.2%(2020 −24% · 2021 +70%), v31(P4 1.5%)은 −66.8% · −61.1%였습니다.',
+					'<table style="border-collapse:collapse;margin:6px 0 10px;font-size:13px"><tr><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">연도</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">AI3 수익<br>펀딩비 포함</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">AI3 수익<br>펀딩비 제외</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">AI3 MDD<br>고점 대비</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">AI3 MDD<br>투자금 대비</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">AI3<br>플러스인 달</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">v35<br>수익</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">v35 MDD<br>투자금 대비</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">V1.2<br>수익</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">V1.2<br>MDD</th></tr>'
+					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px">2022</td><td style="border:1px solid #d0d7de;padding:3px 8px">+162%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+162%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−8%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−12%</td><td style="border:1px solid #d0d7de;padding:3px 8px">10/12</td><td style="border:1px solid #d0d7de;padding:3px 8px">+118%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−14%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+36%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−21%</td></tr>'
+					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px">2023</td><td style="border:1px solid #d0d7de;padding:3px 8px">+172%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+162%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−8%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−11%</td><td style="border:1px solid #d0d7de;padding:3px 8px">11/12</td><td style="border:1px solid #d0d7de;padding:3px 8px">+133%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−11%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+49%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−32%</td></tr>'
+					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px">2024</td><td style="border:1px solid #d0d7de;padding:3px 8px">+115%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+111%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−7%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−10%</td><td style="border:1px solid #d0d7de;padding:3px 8px">11/12</td><td style="border:1px solid #d0d7de;padding:3px 8px">+115%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−12%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+102%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−18%</td></tr>'
+					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px">2025</td><td style="border:1px solid #d0d7de;padding:3px 8px">+217%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+188%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−7%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−11%</td><td style="border:1px solid #d0d7de;padding:3px 8px">11/12</td><td style="border:1px solid #d0d7de;padding:3px 8px">+179%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−17%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+95%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−55%</td></tr>'
+					+ '<tr><td style="border:1px solid #d0d7de;padding:3px 8px">2026</td><td style="border:1px solid #d0d7de;padding:3px 8px">+178%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+184%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−9%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−11%</td><td style="border:1px solid #d0d7de;padding:3px 8px">12/12</td><td style="border:1px solid #d0d7de;padding:3px 8px">+132%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−18%</td><td style="border:1px solid #d0d7de;padding:3px 8px">+290%</td><td style="border:1px solid #d0d7de;padding:3px 8px">−39%</td></tr></table>',
+					'AI3는 개정(v36: 주문 흐름 · 롱숏 비율 신호 크기 · WS4 1/3 익절 · 위험 1.7% · 낙폭 6 → 16% · BTC 변동성 · M3 쏠림 필터 · M3 최대 3종목 · WS4 조기 손절 · M3 본전 잠금 · P4 위험 1/3) 기준이고 MDD와 플러스인 달은 펀딩비 포함 값입니다(2026년은 12-15까지). "v35" 열은 같은 계산의 개정 전 규칙(2026-12-27까지 실거래)입니다. v36은 <b>수익이 4년은 +38 ~ +46%p 높고 2024년은 같으며(−0.2%p), MDD는 5년 모두 작습니다</b>(투자 금액 대비 −10 ~ −12%, v35 −11 ~ −18%). 가장 나쁜 달은 2022년만 −5.3 → −6.0%로 조금 커지고 2023 ~ 2026년은 모두 작아졌습니다(2025년 −7.9 → −0.4%). 아래는 v35 때 설명입니다 — v35는 <b>MDD가 5년 모두 작아졌고</b>(투자 금액 대비 2025년 −20.5 → −17.0%, 2026년 −21.9 → −17.5%, 고점 대비도 5년 모두 작음), 가장 나쁜 달은 2025년 −10.9 → −7.9%처럼 대부분 줄었지만 2023 · 2026년은 이익 거래도 작아져 조금 커졌습니다(2026년 −4.3 → −5.6%). 대신 <b>수익은 매년 4 ~ 42%p 낮습니다</b>(낙폭 중 · BTC 급변 때 작게 들어간 거래가 크게 번 때도 있음). V1.2 수치는 같은 연구 계산기로 V1.2를 5종목으로 돌린 값입니다(펀딩비 제외). 2026년만 V1.2가 더 높고, 나머지 4년은 AI3가 높으며 <b>MDD는 5년 모두 AI3가 작습니다</b>.',
+					'5년 연속(2022-01 ~ 2026-12-15) · 1배 · 복리 OFF · 실제 펀딩비 포함: <b>+849%, MDD 투자 금액 대비 −11.9%</b>(2022-08-04 ~ 08-10, 고점 대비 <b>−8.1%</b>, 2022-01-17 ~ 02-12), 강제청산 0, 승률 54.2%, 평균 수익 거래 +0.74% · 평균 손실 거래 −0.53%(투자 금액 대비), 플러스인 달 55/60, 가장 좋은 달 +44.6%(2025-04), 가장 나쁜 달 −6.0%(2022-12), 위험 대비 수익(샤프) 4.82. 펀딩비 제외는 +810%, −11.9%(고점 대비 −8.2%). 개정 전 v35는 같은 계산으로 +689%, −17.5%(−10.0%), 가장 나쁜 달 −7.2%, 샤프 3.76, v34는 +799%, −23.9%(−13.4%), 샤프 4.05, v33은 +811%, −29.8%(−14.4%)였습니다. 1배 · 복리 ON은 수익이 매우 커지지만 MDD 고점 대비 −11.4%(v35 −16.4%). 2배 · 복리 OFF는 +853%로 거의 같지만 롱② M4의 넓은 손절(10×ATR) 때문에 <b>강제청산 48건</b>, 3배는 +792% · 197건이라 권장하지 않습니다.',
+					'계열별(5년 · 1배 · OFF · 펀딩비 포함): 숏① WS4 1,622건 +346%(v35 +322%) · 롱① M3 1,823건 +471%(v35 +348%) · 롱② M4 392건 +29%(v35 +16%) · 숏② P4 1,548건 +4%(승률 80.7%). 롱 2,215건 +500% · 숏 3,170건 +350%. 신호 · 청산은 v35와 같아 거래(종목 · 시각 · 진입가)는 같고 크기와 WS4 1/3 익절(1,108건)만 다릅니다. v34에서 M3는 쏠림 필터와 3종목 한도로 v33보다 344건 줄었지만 손절이 781 → 650건으로 줄어 수익은 오히려 늘었습니다.',
+					'<b>청산 이유</b>(5년 · 1배 · OFF · 펀딩비 포함, 투자 금액 대비 합계 · WS4 1/3 익절은 그 거래에 포함): 롱① M3 — 목표가 익절 443건 +1,022%(v35 +1,152%) · ATR 손절 650건 −574%(v35 −826%) · 본전 손절 701건 +18%. 숏① WS4 — 목표가 익절 178건 +460%(v35 +551%) · 120시간 보유 청산 212건 +257%(v35 +368%) · 수익 잠금 457건 +136%(v35 +94%) · ATR 손절 336건 −280%(v35 −373%) · 조기 손절 436건 −233%(v35 −324%). 이긴 거래는 조금 작아졌지만 진 거래가 훨씬 작아져(평균 수익 거래 +0.84 → +0.74%, 평균 손실 거래 −0.71 → −0.53%) 손실이 이어져 쌓이는 깊이가 얕아졌습니다. WS4는 1/3 익절 덕분에 수익 잠금 청산이 +94 → +136%로 커졌습니다.',
+					'<b>2020~2021년을 넣은 7년(참고)</b>: 2021-12 전에는 실제 펀딩비 자료가 없어 0.01%/8시간으로 가정했고, 공개 5분 통계도 없어 롱숏 비율 · 미결제약정 규칙 없이 계산했습니다(주문 흐름 · 현물 비중 · 1/3 익절은 적용). 7년 연속 +976%, MDD 투자 금액 대비 −16.9% · 고점 대비 −15.5%(2020-11-15 ~ 12-29), 가장 나쁜 달 2021-04 −8.0%. 연도별(새로 시작 아님, 이어서 계산): 2020 −7% · 2021 +135% · 2022 +161% · 2023 +171% · 2024 +116% · 2025 +214% · 2026 +187%. 개정 전 v35는 같은 기간 +768%, −22.6% · −22.4%(2020-03-20 ~ 2021-01-11), 가장 나쁜 달 −13.7%(2020 −20% · 2021 +101%), v34는 +902%, −29.8% · −28.9%(2020-11-07 ~ 12-29), 가장 나쁜 달 −17.8%, v33은 +887%, −47.8% · −41.7%(2021-02-10 ~ 08-29, 알트 대폭등장에서 롱① M3 손절이 몰림), 가장 나쁜 달 −24.1%였고, v32는 −55.2% · −50.2%, v31(P4 1.5%)은 −66.8% · −61.1%였습니다.',
 				],
 			},
 			{
@@ -4174,26 +4493,32 @@ const STRATEGY_GUIDES = {
 					'<b>흔들기 시험</b>: 이웃 값(급등 기준 · 윗꼬리 비율 · 거래량 배수 · 위험 %)을 바꿔도 대부분 가장 나쁜 해 +80% 이상, MDD −25% 이내. 수수료를 0.1%로 올려도 가장 나쁜 해 +88%. 낙폭이 커지면 쉬는 규칙 같은 추가 장치는 효과가 없어 넣지 않았습니다.',
 					'<b>2026-12-23 개정(v32) 점검</b>: 실거래에서 P4가 작은 수익 여러 번 · 큰 손실 한 번인 것을 보고 ① P4 빼기 ② P4 손절·익절 바꾸기 ③ WS4·M3 추적 손절 · 익절 9/12×ATR ④ M3에 BTC 국면 필터 ⑤ P4 위험 1.0 / 0.75 / 0.5%를 5년(실제 펀딩비)과 2020~2021년에서 시험했습니다. P4를 빼면 5년 +663%로 줄고 위험 대비 수익(샤프 3.36 → 2.76)도 나빠졌고, 손절·익절 · 추적 손절 · 필터는 모두 더 나빴습니다. <b>P4 위험만 0.5%</b>로 줄인 안이 5년 성과를 거의 그대로 두고(샤프 3.34) 7년 MDD를 가장 많이 줄였습니다.',
 					'<b>2026-12-26 개정(v33) 연구</b>: 실거래 거래 내역(이익은 작고 손실은 큼)을 보고 계열마다 보유 시간 · 청산 이유별 손익을 나눠 봤습니다. WS4 손실은 대부분 진입 뒤 6시간 안에 나고 72 ~ 120시간 보유한 거래는 승률 92%라, 문제는 "오래 들고 있어서"가 아니라 <b>처음부터 크게 불리해진 거래를 손절 2×ATR까지 버티는 것</b>이었습니다. M3는 수익 잠금 청산 905건이 평균 +0.16R로 작았습니다. 시간 청산 · 조기 손절(확인 시작 1 ~ 72봉 × 0 ~ −1.5×ATR) · 수익 잠금 시점/가격 · 계단식 잠금 · 일부 익절 · 진입 확인 · 펀딩비 청산/진입 거름 · BTC 국면별 조기 손절 · 계열 순서 · 재진입 대기를 거래 단위(자리 제한 없이 R) 500여 가지와 포트폴리오 300여 가지로 시험했고, 신호를 10%씩 다르게 뺀 9가지 경로에서 같은 비교를 해 <b>9번 모두 좋아진 안</b>을 골랐습니다. 2020 ~ 2021년(고르는 데 쓰지 않은 기간) · 미끄러짐 0.05/0.1% · 복리 ON · 2배에서도 모두 좋아졌고, 이웃 값(WS4 −0.5 ~ −1×ATR, M3 잠금 0 ~ 0.25×ATR)도 모두 좋아져 한 점에만 맞춘 값이 아닙니다. 쓰지 않은 것: WS4 잠금 늦추기(2022 · 2025년 나빠짐), M3 조기 손절(추세 롱은 눌림이 잦아 나빠짐), P4 빼기 · P4 시간 청산(MDD 커짐), 펀딩비로 진입 거르기(수익 줄어듦), M4 목표 바꾸기(수익 줄어듦).',
+					'<b>2026-12-26 개정(v34) 연구 — MDD 줄이기</b>: v33의 큰 낙폭 구간을 계열별로 나눠 보니 대부분 롱① M3가 짧은 기간에 여러 종목에서 한꺼번에 진입해 줄줄이 손절된 때였습니다. 모든 M3 신호를 거래 단위로 보면 직전 24시간 감시 종목의 M3 신호가 0건이면 평균 +0.19R, 1 ~ 2건 +0.24R, 3 ~ 5건 +0.05R, 6 ~ 9건 · 10 ~ 19건은 −0.01R(2020 ~ 2021년 10건 이상 −0.21R)이었습니다. 낙폭이 커지면 쉬기 · 낙폭 중 크기 줄이기 · 연속 손실 뒤 쉬기 · 전체/계열별 위험 낮추기 · 롱/숏/계열별 동시 보유 한도 · 봉당 새 진입 1종목 · M3 쏠림 필터(12 ~ 48시간 × 3 ~ 16건, 쉬기 또는 절반 크기, 신호 수 또는 종목 수로 세기)를 포트폴리오로 시험하고, 신호를 10%씩 다르게 뺀 9가지 경로에서 v33과 짝 비교했습니다. 고른 안(<b>24시간 10건 이상이면 M3 쉬기 + M3 최대 3종목</b>)은 5년 MDD(투자 금액 대비)가 9번 중 8번 작아졌고(평균 −35.4 → −27.4%, 가장 나쁜 경로 −47.9 → −37.8%), 위험 대비 수익(샤프)은 9번 모두 좋아졌으며, 수익은 평균 +1.6%p로 같은 수준이었습니다. 2020 ~ 2021년에서는 9번 모두 수익(평균 +25%p)과 MDD가 좋아졌고, 미끄러짐 0.05%(5년 MDD −36.5 → −27.1%) · 수수료 0.07%(−31.0 → −24.2%) · 복리 ON(고점 대비 −26.9 → −21.6%)에서도 줄었습니다. 이웃 값(9 · 11 · 12건, M3 최대 4종목)도 모두 MDD가 줄어 한 점에만 맞춘 값이 아닙니다. 쓰지 않은 것: 낙폭 중 크기 줄이기 · 전체 위험 낮추기(MDD는 줄지만 수익이 9번 모두 줄어듦), 낙폭 쉬기 · 연속 손실 뒤 쉬기(수익이 줄고 MDD는 조금만 줄거나 오히려 커짐), M3 최대 3종목만(수익 −15%p), 6건 이상 쉬기(수익 −26%p).',
+					'<b>2026-12-27 개정(v35) 연구 — MDD 20% 아래로</b>: v34의 실제 5년 MDD(투자 금액 대비 −23.9%)는 신호를 10%씩 다르게 뺀 9가지 경로 가운데 가장 좋은 값이었습니다(9가지 평균 −27.4%, 가장 나쁜 경로 −37.8%). 계열별 · 롱/숏 동시 보유 한도, 하루 손실 뒤 쉬기, 전체 쉬기, WS4 쏠림 필터는 효과가 없거나 나빴고, 낙폭이 일정 % 넘으면 한꺼번에 줄이는 규칙은 실제 5년에는 좋았지만 2020 ~ 2021년과 위험 대비 수익(샤프)이 나빠졌습니다. 거래당 위험만 낮추면 MDD와 수익이 같은 비율로 줄었습니다(1.1%: 5년 +614%, −18.6%). 그래서 <b>낙폭에 따라 크기를 직선으로 줄이는 규칙</b>과 <b>BTC 변동성 규칙</b>을 9가지 경로에서 v34와 짝 비교해 골랐습니다(낙폭 4 → 12% · 0.6배 + BTC 변동성 1.6배 → 0.5배). 9가지 경로 평균 MDD −27.4 → <b>−20.5%</b>, 가장 나쁜 경로 −37.8 → <b>−24.6%</b>이고, 같은 MDD가 되게 위험을 낮춘 안보다 수익이 약 12 ~ 20% 높았습니다. 낙폭 규칙의 이웃 값도 모두 9가지 경로 전부에서 v34보다 수익/MDD가 좋았고(2020 ~ 2021년은 5 ~ 9번), 미끄러짐 0.05% · 수수료 0.07%로 계산해도 수익/MDD가 5년 9번 모두 · 2020 ~ 2021년 9번 중 7번 v34보다 좋았습니다(위험 1.1%는 2번 · 0번). 복리 ON에서도 MDD가 줄었습니다(고점 대비 −21.6 → −16.4%). 대가: 5년 수익 −14%(+799 → +689%), 2020 ~ 2021년 수익 +104 → +81%, 샤프 4.05 → 3.76. <b>실제 5년 MDD −17.5%도 9가지 경로 평균(−20.5%)보다 좋게 나온 값</b>이라 앞으로 −20%를 넘는 낙폭도 생길 수 있습니다.',
+					'<b>2026-12-27 개정(v36) 연구 — 수익은 지키고 MDD만</b>: v34 · v35의 일별 손익은 BTC와도, 계열끼리도 거의 상관이 없어 큰 낙폭은 "우연히 몰린 손실 묶음"이었고, 가격 · 거래량만으로 만든 크기 규칙은 고르는 데 쓰지 않은 기간(2020 ~ 2021년)에서 효과가 없었습니다. 그래서 가격에 없는 자료 — 선물 시장가 매수 비율(1시간봉에 들어 있음), 현물 대 선물 거래대금, 바이낸스 공개 5분 통계(미결제약정 · 전체 계정 롱숏 · 상위 트레이더 롱숏) — 를 신호마다 붙여 거래 단위와 포트폴리오로 시험했습니다. 고른 롱숏 규칙은 모두 "개미 쏠림의 반대편" 한 가설로 묶이고 경계도 자연값(롱숏 비율 1)이며, 2022 ~ 2023년만 보고 정한 경계로도 2024 ~ 2026년 수익 ÷ MDD가 39.7 → 45.0으로 좋아졌습니다. 신호를 10%씩 다르게 뺀 9가지 경로의 5년 MDD 평균은 v35 −20.5% → <b>−14.2%</b>, 미끄러짐 0.05%(+794% · −11.7%) · 수수료 0.07%(+830% · −12.0%) · 복리 ON(고점 대비 −11.4%)에서도 좋았습니다. 일별 손익을 10일 묶음으로 섞어 다시 뽑은 1년 MDD 중앙값은 v34 −17.6% → v36 −10.7%, 1년 안에 −20%를 넘을 확률은 28% → 1%입니다. 쓰지 않은 것: 진입 조건 완화(새 거래가 나쁨) · 2배 · 노출 상한 · 계열별 상한 · 자리 늘리기 · 시간대/요일 · 5분봉 특징(시장가 매수 비율과 겹침) · 보유 중 쏠림 청산(MDD 커짐) · BTC/ETH 시장 전체 롱숏 · 롱숏 24시간 변화(해마다 들쭉날쭉). 대가: 규칙이 9개 늘어 과최적화 위험이 v35보다 크고, 실거래는 매 정시 롱숏 통계를 받아야 합니다.',
 					'<b>앞으로의 수익</b>: 계열과 조합은 5년 전체를 보고 골랐으므로 앞으로의 수익은 연구 수치보다 낮다고 보는 것이 맞습니다.',
 				],
 			},
 			{
 				title: '시뮬레이션 = 실거래 (일치 검증)',
 				items: [
-					'<b>연구 계산기 = 실거래 계산 코드</b>: 같은 데이터로 2022-09~12(149건), 2025-01~05(434건), 2026-06~10(569건) 모든 거래의 종목·시각·가격·손익·계열이 같았습니다.',
-					'<b>시뮬레이터(이 앱) = 실거래 계산 코드</b>: 최근 90일, 1·2·3·10배 · 복리 ON/OFF · 롱만 · 숏만 · 1/3/5종목 · 투자 금액 100/200/374 · 거래소 수량 단위 13가지에서 모든 거래(111~853건)의 진입·청산 시각, 가격, 수량, 손익, 청산 이유(조기 손절 · 본전 손절 포함)가 같았습니다(2026-12-26 개정 v33).',
-					'<b>실거래 엔진 = 시뮬레이터</b>: 실거래 프로그램을 가상 거래소에 붙여 과거 봉을 한 시간씩 재생(거래소 손절·익절 발동, 수익 잠금 때 손절 주문 교체, 시간 청산, 같은 봉 재진입)한 결과가 거래 단위로 같았습니다(2026-12-26 개정 v33 뒤 다시: 최근 90일 투자 금액 1,000 복리 OFF 580건 · ON 583건 · 200 OFF 526건 · 숏만 493건 · 3종목 374 ON 404건, 재시작 전 v32로 연 포지션을 섞은 전환 시험 591건 모두 같음). 실거래 VS 시뮬레이션 비교는 실거래가 v33으로 처음 판단한 봉의 다음 봉 진입부터 조기 손절 · 본전 잠금을 쓰고, 그 전에 연 포지션은 실거래처럼 이전 규칙(조기 손절 없음 · M3 잠금 진입가 + 0.5×ATR)으로 계산합니다(P4 0.5% 전환도 같은 방식).',
+					'<b>연구 계산기 = 실거래 계산 코드</b>: 같은 데이터로 2022-09~12(149건), 2025-01~05(434건), 2026-06~10(569건) 모든 거래의 종목·시각·가격·손익·계열이 같았습니다. v34는 2026-09-10 ~ 11-20에서 봉마다 센 M3 쏠림 신호 수(1,752개 봉)와 거래 409건이 모두 같았습니다. v35는 같은 기간 봉마다 계산한 BTC 변동성 판정(1,729개 봉, 그중 높음 107개)과 거래 409건(복리 OFF · ON, 그 기간 낙폭 최대 17.5%)의 크기 · 손익이 모두 같았습니다. v36은 같은 기간 409건(1/3 익절 55건)과 2024-01-20 ~ 04-10 218건(1/3 익절 34건)의 신호 크기 배수 · 크기 · 손익이 복리 OFF · ON 모두 같았습니다.',
+					'<b>시뮬레이터(이 앱) = 실거래 계산 코드</b>: 2026-09-10 ~ 11-20(M3 쏠림이 컸던 9월 말 ~ 10월 초 포함), 1·2·3·10배 · 복리 ON/OFF · 롱만 · 숏만 · 1/3/5/8종목 · 투자 금액 100/200/374 · 거래소 수량 단위 14가지에서 모든 거래(83~649건)의 진입·청산 시각, 가격, 수량, 손익, 청산 이유가 같았습니다(2026-12-27 개정 v35 · 낙폭 · BTC 변동성 크기 조절과 쏠림 필터 · M3 3종목 한도 포함). v36도 같은 14가지 설정에서 2026-09-10 ~ 11-20(83~649건)과 2024-01-20 ~ 04-10(57~279건) 두 기간 모두 같았습니다(신호 크기 배수 9가지 규칙 · WS4 1/3 익절 포함, 현물이 없거나 롱숏 비율 자료를 받지 못해 규칙을 건너뛴 종목 포함).',
+					'<b>실거래 엔진 = 시뮬레이터</b>: 실거래 프로그램을 가상 거래소에 붙여 과거 봉을 한 시간씩 재생(거래소 손절·익절 발동, 수익 잠금 때 손절 주문 교체, WS4 1/3 익절 체결 뒤 남은 수량으로 목표가 주문 교체, 시간 청산, 같은 봉 재진입)한 결과가 거래 단위로 같았습니다(2026-12-27 개정 v36 뒤 다시: 2026-09-10 ~ 11-20 투자 금액 1,000 복리 OFF 407건 · ON 401건 · 200 OFF 335건 · 롱만 210건 · 숏만 372건 · 3종목 374 ON 265건 · 아주 작은 수량 단위(0.00000001) 406건, 재시작 전 v35로 판단한 봉을 섞은 전환 시험 410건 · 실행 중 투자 금액 1,000 → 1,500 · 복리 OFF → ON으로 바꾼 시험 409건 모두 같음(1/3 익절 거래 9가지 합계 459건) · 실거래가 봉마다 기록한 낙폭 · BTC 변동성 배수도 시뮬레이터 계산과 모든 봉에서 같고, 실거래가 기록한 신호 크기 배수로 계산해도 같음). 실거래 VS 시뮬레이션 비교는 실거래가 v33으로 처음 판단한 봉의 다음 봉 진입부터 조기 손절 · 본전 잠금을 쓰고, 그 전에 연 포지션은 실거래처럼 이전 규칙(조기 손절 없음 · M3 잠금 진입가 + 0.5×ATR)으로 계산합니다(P4 0.5% 전환도 같은 방식). M3 쏠림 필터 · M3 최대 3종목(v34)은 실거래가 v34로 처음 판단한 봉부터 쓰고, 쏠림 신호 수는 실거래가 봉마다 기록한 값을 그대로 씁니다. 진입 크기 조절(v35)은 실거래가 v35로 처음 판단한 봉부터 쓰고, 낙폭 · BTC 변동성 배수는 실거래가 봉마다 기록한 값을 그대로 씁니다. v36(위험 1.7% · 종목 상한 ×1.5 · 낙폭 6 → 16% · 신호 크기 배수 · WS4 1/3 익절)은 실거래가 v36으로 처음 판단한 봉부터 쓰고, 신호 크기 배수는 실거래가 기록한 값을 그대로 씁니다(그 전에 연 WS4는 1/3 익절 없이 마무리).',
 				],
 			},
 			{ title: '결과를 볼 때 감안할 점', warn: true, items: [
-				'<b>매달 플러스는 아닙니다</b>: 5년 중 10개월은 마이너스였고(펀딩비 포함), 가장 나쁜 달은 투자 금액의 −14.1%(2025-01)였습니다.',
+				'<b>매달 플러스는 아닙니다</b>: 5년 중 5개월은 마이너스였고(펀딩비 포함, v35 10개월), 가장 나쁜 달은 투자 금액의 −6.0%(2022-12)였습니다.',
+				'<b>잃는 중에는 작게 들어갑니다</b>: v36은 평가 자산이 최고값보다 투자 금액의 6% 넘게 줄면 새 진입을 줄어든 만큼 작게(16% 이상이면 0.3배), BTC가 평소보다 크게 움직이면(72시간 변동성이 30일 평균의 1.6배 초과) 절반으로 들어갑니다(둘 다면 0.15배). 그래서 깊은 낙폭에서는 회복이 느립니다. 5년 실제 MDD −11.9%는 신호를 다르게 뺀 9가지 경로 평균(−14.2%)보다 좋은 값이라 <b>−15%를 넘는 낙폭도 생길 수 있습니다</b>.',
+				'<b>신호마다 크기가 크게 다릅니다</b>: v36부터 신호 크기 배수가 0.03배(M3 나쁜 조건 여럿)에서 1.5배(M3 거래대금 상위 7%)까지 달라, 같은 계열도 포지션 금액이 수십 배 차이 납니다. 작게 들어간 신호가 크게 오르면 거의 벌지 못하고, 1.5배 신호가 손절되면 투자 금액의 약 2.6%를 잃습니다. 롱숏 비율 · 미결제약정은 바이낸스가 5분마다 내는 공개 통계라 실거래는 매 정시 직후 그 값을 받아 쓰며, 받지 못하면 그 규칙만 건너뛰어 시뮬레이터와 크기가 달라질 수 있습니다(실행 로그 · LOG_SAVE에 남고, 실거래 VS 시뮬레이션 비교는 실거래가 쓴 배수를 그대로 씀).',
+				'<b>쏠릴 때는 M3를 쉽니다</b>: v34부터 직전 24시간 감시 종목에서 M3 신호가 10건 이상 나왔으면 새 M3 신호가 와도 진입하지 않고, M3는 동시에 3종목까지만 듭니다. 알트가 한꺼번에 크게 오르는 때에는 M3가 한 건도 들어가지 않을 수 있고, 그중 더 크게 오른 종목을 놓치기도 합니다(5년 M3 거래 2,167 → 1,823건, 2024 ~ 2026년 수익은 v33보다 5 ~ 13%p 낮음). 그 대신 한꺼번에 들어가 줄줄이 손절되는 일이 줄어 MDD가 작아졌습니다.',
 				'<b>승률이 낮아 보입니다</b>: v33부터 롱① M3는 2×ATR 오른 뒤 진입가로 돌아오면 본전 손절(수수료만큼 작은 손실)로 끝나고, 숏① WS4는 처음에 1×ATR 넘게 불리하면 바로 조기 손절합니다. 그래서 승률은 64 → 52%로 내려가지만 이긴 거래가 더 크고 진 거래가 더 작아 전체 수익은 늘었습니다. 조기 손절 뒤 가격이 다시 돌아오는 경우(급등이 한 번 더 튄 뒤 무너짐)도 있어 2022년 같은 약세장에서는 v32보다 조금 낮았습니다.',
-				'<b>알트 대폭등장에서 약합니다</b>: 2021년(2~8월) 같은 알트 대폭등장에서는 롱① M3 손절이 몰려 7년 연구 MDD가 고점 대비 −42%(투자 금액 대비 −48%), 가장 나쁜 달 −24.1%였습니다. 2020년도 −27%였습니다. 이 전략은 2022~2026년을 보고 골랐습니다. 잃어도 버틸 수 있는 금액만 넣으세요.',
-				'<b>펀딩비</b>: 5년 연구는 실제 펀딩비를 넣은 값(+811%)과 뺀 값(+789%)이 비슷하지만 해마다 최대 23%p 달라졌습니다. 급등 알트 숏은 펀딩비를 내는 때가 많습니다. 시뮬레이터에서 "실제 펀딩비"를 골라 확인하세요.',
+				'<b>알트 대폭등장에서 약합니다</b>: 2021년(2~8월) 같은 알트 대폭등장에서는 롱① M3 손절이 몰립니다. v34 쏠림 필터 · v35 크기 조절 · v36 신호 크기로 7년 연구 MDD는 고점 대비 −42 → −16%(투자 금액 대비 −48 → −17%), 가장 나쁜 달은 −24.1 → −8.0%(2021-04)로 줄었고 2020년은 −7%였습니다(2021-12 전에는 롱숏 비율 자료가 없어 그 규칙 없이 계산한 값). 이 전략은 2022~2026년을 보고 골랐습니다. 잃어도 버틸 수 있는 금액만 넣으세요.',
+				'<b>펀딩비</b>: 5년 연구는 실제 펀딩비를 넣은 값(+849%)과 뺀 값(+810%)이 비슷하지만 해마다 최대 29%p 달라졌습니다. 급등 알트 숏은 펀딩비를 내는 때가 많습니다. 시뮬레이터에서 "실제 펀딩비"를 골라 확인하세요.',
 				'<b>종목 수</b>: 1~2종목은 자리가 모자라 신호를 많이 놓치고 결과가 흔들립니다. <b>5종목</b>을 권장합니다.',
-				'<b>레버리지 · 복리</b>: 거래당 위험을 1.5%(P4 0.5%)로 고정하므로 레버리지를 올려도 수익이 거의 늘지 않고(2배 +839% vs 1배 +811%), 2배부터 롱② M4에서 강제청산이 생깁니다. 복리 ON은 MDD 고점 대비 −27%입니다. <b>1배 · 복리 OFF</b>를 권장합니다.',
-				'<b>투자 금액</b>: 변동성이 큰 종목은 포지션이 작아집니다. 거래소 최소 주문 금액(보통 5 USDT)에 못 미치면 그 신호는 건너뜁니다(시뮬레이터도 같음). 5년 연구에서 건너뛴 숏② P4 신호는 투자 금액 374 USDT 18% · 500 USDT 8% · 750 USDT 3% · 1,000 USDT 2%(전체 신호로는 5% · 2% · 1% · 0.5%)였습니다. P4는 수익 몫이 작아 영향이 크지 않지만, 연구 결과에 가깝게 하려면 <b>750 USDT 이상</b>을 권장합니다.',
-				'<b>급등 직후 숏</b>: 알트가 계속 폭등하면 손절가를 건너뛰어 손실이 1.5%(P4 0.5%)보다 커질 수 있습니다(거래소 손절 주문은 시장가로 체결).',
+				'<b>레버리지 · 복리</b>: 거래당 위험을 1.7%(P4 0.567%)로 고정하므로 레버리지를 올려도 수익이 거의 늘지 않고(2배 +853% vs 1배 +849%), 2배부터 롱② M4에서 강제청산이 생깁니다. 복리 ON은 MDD 고점 대비 −11.4%입니다. <b>1배 · 복리 OFF</b>를 권장합니다.',
+				'<b>투자 금액</b>: 변동성이 큰 종목은 포지션이 작아지고, 잃는 중 · BTC 급변 · 신호 조건이 나쁠 때 더 작아집니다(0.03배까지). 거래소 최소 주문 금액(보통 5 USDT)에 못 미치면 그 신호는 건너뜁니다(그 봉에 다른 신호로 채우지 않음 · 시뮬레이터도 같음). 5년 연구(v36)에서 건너뛴 신호는 투자 금액 374 USDT 전체의 24%(롱① M3 24% · 롱② M4 51% · 숏② P4 32%) · 500 USDT 16% · 750 USDT 7% · 1,000 USDT 4%였고, 5년 수익 · MDD(투자 금액 대비)는 374 USDT +797% · −15.8% · 400 USDT +748% · −16.2% · 500 USDT +781% · −15.4% · 750 USDT +779% · −13.7% · 1,000 USDT +800% · −12.5%였습니다(최소 주문 금액만 반영한 계산 · v35는 400 USDT +602% · −22.9%, 1,000 USDT −17.5%). 건너뛰는 신호는 대부분 크기 배수가 작은(조건이 나쁜) 신호라 수익은 크게 줄지 않지만 MDD는 커집니다. <b>1,000 USDT 이상</b>(적어도 750 USDT)을 권장합니다.',
+				'<b>급등 직후 숏</b>: 알트가 계속 폭등하면 손절가를 건너뛰어 손실이 1.7%(P4 0.567%) × 크기 배수보다 커질 수 있습니다(거래소 손절 주문은 시장가로 체결).',
 			] },
 		],
 	},
