@@ -16,6 +16,8 @@
 		<section class="controls">
 			<label id="symbolField">종목(심볼)<input id="symbol" value="SOXLBUSDT" placeholder="예: BTCUSDT 또는 BTC/USDT" spellcheck="false" /></label>
 			<label id="altSlotsField" hidden title="알트코인 급등락 전략이 한 번에 들고 있을 최대 종목 수. 종목당 증거금 = 투자 금액(복리 ON이면 평가 자산) ÷ 이 숫자">최대 동시 보유 종목 수<select id="altSlots"></select></label>
+			<label id="ai3LevModeField" hidden title="AI3 레버리지 방식. 모든 종목 같은 배수: 입력한 레버리지를 모든 포지션에 씀(기존). 종목별: 포지션마다 손절 거리로 레버리지를 정함(1 ~ 입력 레버리지, 최대 10배) — 포지션 크기는 1배와 같고 증거금만 줄어 같은 거래를 더 적은 투자 금액으로 할 수 있음">AI3 레버리지 방식<select id="ai3LevMode"><option value="all" selected>모든 종목 같은 배수 (기존)</option><option value="sym">종목별 (손절 거리로 · 레버리지 = 최대)</option></select></label>
+			<label id="ai3SizeBaseField" hidden title="종목별 레버리지 방식에서 포지션 크기를 정하는 기준 금액 (투자 금액 ~ 투자 금액의 3배, 비우면 투자 금액). 예: 400 이면 투자 금액이 200 이어도 400 · 1배와 같은 크기로 진입 — 수익률 · MDD %는 투자 금액 기준">크기 기준 금액 (USDT)<input id="ai3SizeBase" type="number" min="10" step="1" inputmode="decimal" /></label>
 			<div class="strategy-field">
 				<div class="strategy-field-head"><label for="strategy">거래 전략</label><button id="strategyInfo" type="button" class="guide-link" title="선택한 전략의 규칙·설계 이유·검증 결과·주의점 보기" aria-haspopup="dialog">ⓘ 전략 소개</button></div>
 				<div class="strategy-row">

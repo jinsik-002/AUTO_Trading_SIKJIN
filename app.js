@@ -43,10 +43,17 @@ altSlotOptions(20, ALT_SLOT_DEFAULT);
 const ALT_SLOT_DEFAULT11 = 10; // V1.1: 최대 10종목 기준으로 연구
 const ALT_SLOT_DEFAULT12 = 20; // V1.2: 최대 20종목(롱 12 · 숏 8) 기준으로 연구
 const isV1Strategy = strategy => strategy === 'aiv1' || strategy === 'aiv1p'; // AI 내멋대로 전략 V1 · V1.1 (V1.1 = 과열 감산 + 5일 뒤 절반 익절, 나머지 규칙 같음)
+function toggleAi3LevFields(strategy = $('strategy').value) { // AI3 레버리지 방식 (모든 종목 같은 배수 · 종목별) — 종목별일 때만 크기 기준 금액
+	$('ai3LevModeField').hidden = strategy !== 'ai3alt';
+	$('ai3SizeBaseField').hidden = strategy !== 'ai3alt' || $('ai3LevMode').value !== 'sym';
+	$('ai3SizeBase').placeholder = `비우면 투자 금액 (최대 ${ALT_AI3_PLEV.baseMax}배)`;
+}
+$('ai3LevMode').addEventListener('change', () => toggleAi3LevFields());
 function toggleAltFields(strategy) {
 	const alt = isAltStrategy(strategy);
 	$('symbolField').hidden = alt || isV1Strategy(strategy) || strategy === 'aiscalp'; // AI 내멋대로 전략 V1 · V1.1: 거래대금 상위 16종목을 날마다 자동 선택 (최대 6종목 고정) · AI 초단타: XRP · SOL 고정
 	$('altSlotsField').hidden = !alt;
+	toggleAi3LevFields(strategy);
 	if (!alt) return;
 	if (strategy === 'ai3alt') return altSlotOptions(ALT_AI3.slots, ALT_AI3.slots); // AI3: 최대 5종목까지만 (기본 5)
 	const def = strategy === 'altTrend12' ? ALT_SLOT_DEFAULT12 : strategy === 'altTrend11' ? ALT_SLOT_DEFAULT11 : ALT_SLOT_DEFAULT;
@@ -1660,6 +1667,15 @@ function altAi3Notional(baseCap, slots, lev, stopMult, atr, px, risk, capMult = 
 	if (stopMult > 0 && altNz(atr) && atr > 0 && px > 0) ntl = Math.min(ntl, baseCap * (risk ?? ALT_AI3.risk) / (stopMult * atr / px));
 	return ntl;
 }
+// AI3 종목별 레버리지 방식 (레버리지 방식 = 종목별): 같은 거래를 더 적은 투자 금액(증거금)으로 — alt2.AI3_PLEV · ai3_plev · ai3_base 와 같은 계산
+//   종목 레버리지 = floor(1 ÷ (손절 거리 비율 + 0.05)), 1 ~ 최대 레버리지(레버리지 입력값, 1 ~ 10배) → 강제청산가가 늘 손절가보다 가격의 약 4.5% 더 멀다
+//   포지션 금액은 '크기 기준 금액'(투자 금액의 1 ~ 3배, 비우면 투자 금액) 기준으로 1배 방식과 같은 식 (종목 상한도 레버리지를 곱하지 않음) · 낙폭 배수의 낙폭 %(복리 OFF)도 크기 기준 금액 대비
+const ALT_AI3_PLEV = { buf: 0.05, max: 10, baseMax: 3 };
+function altAi3Plev(stopMult, atr, px, lmax) {
+	if (!(stopMult > 0 && altNz(atr) && atr > 0 && px > 0)) return 1;
+	return Math.max(1, Math.min(Math.trunc(lmax), Math.floor(1 / (stopMult * atr / px + ALT_AI3_PLEV.buf))));
+}
+const altAi3Base = (capital, eq, compound, sb) => compound ? Math.max(0, eq) * sb / capital : sb; // 크기 기준 금액 (복리 ON: 평가 자산 × 크기 기준 ÷ 투자 금액)
 // AI3 v35 진입 크기 — alt2.dd_pct · dd_mult · btc_vol · size_mults 와 같은 계산 · 같은 순서
 const altDdPct = (eq, pk, capital, compound) => { const den = compound ? pk : capital; return den > 0 ? Math.max(0, (pk - eq) / den * 100) : 0; }; // 고점 대비 낙폭 % (OFF: 투자 금액 대비 · ON: 고점 자산 대비)
 function altDdMult(pct, rule = ALT_AI3_SIZE.dd) { // 낙폭 x1% 이하 1배 · x2% 이상 m배 · 사이는 직선
@@ -2143,12 +2159,13 @@ function altCandidates(states, fams = ALT_FAMILIES, prio = false) { // V1.x: 신
 // 레버리지 L배: 종목당 증거금 = (복리 ON: 평가 자산 / OFF: 투자 금액) / 최대 종목 수(slots) (격리 마진), 포지션 = 증거금 × L. P.filters 가 있으면 거래소 수량 단위로 내림.
 // 새 진입은 사용 가능 잔고(지갑 잔고 - 사용 중 증거금) 안에서만. 청산가(유지증거금 0.5%)가 손절보다 가까우면 먼저 강제청산.
 // 평가 자산이 0 이하가 되면 전 포지션 정리 후 거래 중단.
-function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compound = false, slots = ALT2.slots, version = 'v10', directions = null) {
+function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compound = false, slots = ALT2.slots, version = 'v10', directions = null, opts = {}) {
 	const ai3 = version === 'ai3', { data, symbols, times } = P, lev = leverage, cool = ai3 ? ALT_AI3.cool : ALT2.cool;
 	const v12 = version === 'v12', v11 = version === 'v11' || v12, fams = ALT_VERSION_FAMS[version]; // v11: BTC 국면 · 수익 잠금 (V1.1 · V1.2)
 	const locking = v11 || ai3; // 수익 잠금 (V1.1 · V1.2 · AI3)
 	const caps = v12 ? altSideCaps(slots) : null;
 	const allowed = new Set([[1, 'long'], [-1, 'short']].filter(([, k]) => !directions || directions[k] !== false).map(([x]) => x));
+	const symLev = ai3 && opts.levMode === 'sym', sb = symLev ? (Number(opts.sizeBase) || capital) : null; // AI3 종목별 레버리지 방식 · 크기 기준 금액 (비우면 투자 금액) — alt2.simulate lev_mode · size_base
 	let cash = capital, pending = [], pos = [], fundingTotal = 0, halted = false, liquidations = 0;
 	const lastExit = new Map(), trades = [], equityCurve = [];
 	// 실거래 최소 투자 금액 안내용 기록 (결과 계산에는 영향 없음): 진입 시도마다 '주문되려면 필요한 투자 금액 = 투자 금액 × 최소 주문 수량 ÷ 전략이 정한 수량(잔고 부족 · 단위 내림 전)'.
@@ -2174,7 +2191,7 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 		cash += g; Q.pnl += g; Q.fees += Q.q * price * fee; lastExit.set(Q.s, t);
 		const fam = ALT_FAMILY[Q.k];
 		trades.push({ symbol: symbols[Q.s], s: Q.s, entryTime: times[Q.t], exitTime: times[t], entryBar: Q.t, exitBar: t, side: Q.d > 0 ? '롱' : '숏', d: Q.d,
-			entry: Q.e, exit: price, qty: Q.q0 ?? Q.q, notional: Q.ntl, reason: `[${symbols[Q.s].replace(/USDT$/, '')}] ${reason}${Q.part ? ' (1/3 익절 후)' : ''}`, pnl: Q.pnl, funding: Q.fund,
+			entry: Q.e, exit: price, qty: Q.q0 ?? Q.q, notional: Q.ntl, lev: Q.lev, reason: `[${symbols[Q.s].replace(/USDT$/, '')}] ${reason}${Q.part ? ' (1/3 익절 후)' : ''}`, pnl: Q.pnl, funding: Q.fund,
 			fees: Q.fees, fam: Q.k, famLabel: fam.label, signal: Q.mag, stop: Q.stop0, target: Q.tgt, sigMult: Q.sig,
 			...(Q.part ? { partPrice: Q.part[0], partQty: Q.part[1], partTime: times[Q.part[2]], exitQty: Q.q } : {}) });
 	};
@@ -2182,7 +2199,7 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 		if (pending.length) {
 			const eqNow = cash + pos.reduce((sum, Q) => sum + Q.d * (Q.last - Q.e) * Q.q, 0);
 			let mDd = 1, mBv = 1; // AI3 v35 진입 크기 배수 (판단 봉 t-1 마감 기준)
-			if (ai3 && pk != null) [mDd, mBv] = altSizeMults(eqNow, pk, capital, compound, btcV ? altBtcVol(btcV, t - 1 + btcOff, ALT_AI3_SIZE.bvol, bvMemo) : null, ALT_AI3_SIZE36); // v36: 낙폭 6 → 16% · 0.3배
+			if (ai3 && pk != null) [mDd, mBv] = altSizeMults(eqNow, pk, symLev ? sb : capital, compound, btcV ? altBtcVol(btcV, t - 1 + btcOff, ALT_AI3_SIZE.bvol, bvMemo) : null, ALT_AI3_SIZE36); // v36: 낙폭 6 → 16% · 0.3배
 			for (const [s, k, mag, nAtr, base, mSig] of pending) {
 				const px = data[s].o[t];
 				if (!altNz(px)) continue;
@@ -2190,10 +2207,11 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 				if (ai3 && !(altNz(nAtr) && nAtr > 0)) continue; // 실거래와 같음: ATR 을 못 구하면 진입 안 함
 				const margin = (compound ? Math.max(0, eqNow) : capital) / slots;
 				let ntl = margin * lev;
-				if (ai3) ntl = altAi3Notional(compound ? Math.max(0, eqNow) : capital, slots, lev, fam.stop, nAtr, px, k === 'P4' ? ALT_AI3_V36.P4 : ALT_AI3_V36.risk, ALT_AI3_V36.capMult); // AI3 v36: 거래당 손절 위험 1.7% (P4 1.7%/3) · 종목 상한 × 1.5
+				const plev = symLev ? altAi3Plev(fam.stop, nAtr, px, lev) : lev; // 이 포지션의 거래소 레버리지 (종목별 방식: 손절 거리로 정함)
+				if (ai3) ntl = altAi3Notional(symLev ? altAi3Base(capital, eqNow, compound, sb) : compound ? Math.max(0, eqNow) : capital, slots, symLev ? 1 : lev, fam.stop, nAtr, px, k === 'P4' ? ALT_AI3_V36.P4 : ALT_AI3_V36.risk, ALT_AI3_V36.capMult); // AI3 v36: 거래당 손절 위험 1.7% (P4 1.7%/3) · 종목 상한 × 1.5
 				const want = ai3 ? ntl * mDd * mBv * mSig : ntl; // 전략이 정한 주문 금액 (잔고 부족으로 줄기 전, AI3 는 진입 크기 · 신호 크기 배수 포함) — 최소 주문 안내용
-				const avail = cash - pos.reduce((sum, Q) => sum + Q.ntl / lev, 0);
-				ntl = Math.min(ntl, Math.max(0, avail) * lev);
+				const avail = cash - pos.reduce((sum, Q) => sum + Q.ntl / Q.lev, 0); // 사용 중 증거금 = 포지션마다 금액 ÷ 그 포지션 레버리지
+				ntl = Math.min(ntl, Math.max(0, avail) * plev);
 				if (ai3) { // AI3 v35: × 낙폭 배수 × BTC 변동성 배수 (alt2.simulate 와 같은 순서 — 투자금 여유로 줄인 뒤) · v36: × 신호 크기 배수
 					ntl = ntl * mDd * mBv;
 					ntl = ntl * mSig;
@@ -2220,7 +2238,7 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 					pq = altPartQty(q, frac, flt);
 					pt = pq > 0 ? px + d * trig * nAtr : null;
 				}
-				pos.push({ s, d, k, e: px, q, ntl, stop, stop0: stop, tgt, liq: altLiqPrice(px, d, lev), t,
+				pos.push({ s, d, k, e: px, q, ntl, stop, stop0: stop, tgt, lev: plev, liq: altLiqPrice(px, d, plev), t,
 					pnl: -ntl * fee, fees: ntl * fee, fund: 0, last: px, mag, a: nAtr, ext: px, armed: false, q0: q, pt, pq, part: null, sig: mSig });
 			}
 			pending = [];
@@ -2234,7 +2252,7 @@ function altSimulate(P, t0, t1, fee, leverage = 1, capital = ALT_CAPITAL, compou
 			if (lq != null) {
 				const hit = st == null ? ((d > 0 && l[t] <= lq) || (d < 0 && h[t] >= lq))
 					: ((d > 0 && l[t] <= lq && lq >= st) || (d < 0 && h[t] >= lq && lq <= st) || (d > 0 && l[t] <= st && Math.min(o[t], st) <= lq) || (d < 0 && h[t] >= st && Math.max(o[t], st) >= lq));
-				if (hit) { liquidations++; closeTrade(Q, t, lq, `강제 청산 (격리 ${lev}배)`); continue; }
+				if (hit) { liquidations++; closeTrade(Q, t, lq, `강제 청산 (격리 ${Q.lev}배)`); continue; }
 			}
 			if (st != null) {
 				const whyStop = Q.armed ? altLockReason(ALT_FAMILY[Q.k]) : 'ATR 손절';
@@ -2329,7 +2347,7 @@ function altSetFunding(P, eventsBySymbol) {
 	});
 }
 
-async function runAltBacktest({ start, end, commission, leverage, fundingMode, capital = ALT_CAPITAL, compound = false, slots = ALT_SLOT_DEFAULT, version = 'v10', directions = null }) {
+async function runAltBacktest({ start, end, commission, leverage, fundingMode, capital = ALT_CAPITAL, compound = false, slots = ALT_SLOT_DEFAULT, version = 'v10', directions = null, levMode = 'all', sizeBase = null }) {
 	const v12 = version === 'v12', v11 = version === 'v11' || v12, ai3 = version === 'ai3'; // BTC 국면 사용 (V1.1 · V1.2 · AI3)
 	const progress = text => setStatus(text, true);
 	const startMs = Math.floor(start.getTime() / HOUR) * HOUR;
@@ -2359,7 +2377,8 @@ async function runAltBacktest({ start, end, commission, leverage, fundingMode, c
 		P.met = new Array(symbols.length); P.metDays = new Set(); P.metFailed = 0;
 	}
 	const lev = Math.max(1, Number(leverage) || 1);
-	const sim0 = () => altSimulate(P, t0, P.T, commission, lev, capital, compound, slots, version, directions);
+	const symLev = ai3 && levMode === 'sym', sb = symLev ? (Number(sizeBase) || capital) : null; // AI3 종목별 레버리지 방식
+	const sim0 = () => altSimulate(P, t0, P.T, commission, lev, capital, compound, slots, version, directions, { levMode: symLev ? 'sym' : 'all', sizeBase: sb });
 	const sim = async () => { // AI3: 새로 필요해진 5분 통계를 받아 다시 계산 (진입 종목은 크기와 거의 무관해 1 ~ 2번이면 끝)
 		let r = sim0();
 		for (let k = 0; ai3 && k < 6 && r.metNeed.length; k++) { if (!await altLoadMet(P, r.metNeed, progress)) break; r = sim0(); }
@@ -2436,16 +2455,18 @@ async function runAltBacktest({ start, end, commission, leverage, fundingMode, c
 		`롱 M3 ${M3.label}: 종가가 ${M3.L}시간 전보다 +${M3.X}% 이상 + 직전 ${M3.brk}봉 최고가 돌파 + 신호 봉 거래대금이 직전 ${M3.vn}봉 평균의 ${M3.vmin}배 이상 → 손절 ${M3.stop}×ATR · 익절 ${M3.tgtAtr}×ATR · ${M3.be}×ATR 유리하면 손절을 진입가(본전)로 · 최대 ${M3.hold}시간 · 신호 봉 전 ${M3.crowd[0]}시간 감시 종목 M3 신호가 ${M3.crowd[1]}건 이상이면 M3 진입 안 함 · M3 동시 최대 ${M3.maxPos}종목 / ` +
 		`롱 M4 ${M4.label}: BTCUSDT 1시간봉 종가 > 최근 ${ALT_REGIME11.sma}봉(20일) 평균일 때만 · 종가가 ${M4.L}시간 전보다 +${M4.X}% 이상 + 직전 ${M4.brk}봉 최고가 돌파 → 손절 ${M4.stop}×ATR · 상승폭만큼 더 오르면 익절 · 최대 ${M4.hold}시간 / ` +
 		`숏 P4 ${P4.label}: BTCUSDT 1시간봉 종가 ≤ 최근 ${ALT_REGIME11.sma}봉 평균일 때만 · 최근 ${P4.L}시간 최고가가 ${P4.L}시간 전 종가보다 +${P4.X}% 이상 + 종가가 직전 ${P4.brk}봉 최저가 이탈 → 손절 ${P4.stop}×ATR · ${P4.L}시간 전 가격 쪽으로 ${P4.tgt * 100}% 되돌리면 익절 · 최대 ${P4.hold}시간 / ` +
-		`수량: 손절에 걸려도 ${compound ? '평가 자산' : '투자 금액'}의 ${+(ALT_AI3_V36.risk * 100).toFixed(2)}%(숏② P4는 ${+(ALT_AI3_V36.P4 * 100).toFixed(3)}%)만 잃도록 정하고 최대 ${compound ? '평가 자산' : '투자 금액'}/${slots} × ${ALT_AI3_V36.capMult} × 레버리지 · 진입 크기 × 낙폭 배수(봉 마감 평가 자산이 최고값보다 ${compound ? '최고값' : '투자 금액'}의 ${ALT_AI3_SIZE36.dd[0]}% 이하로 줄었으면 1배 · ${ALT_AI3_SIZE36.dd[1]}% 이상 ${ALT_AI3_SIZE36.dd[2]}배 · 사이는 직선) × BTC 변동성 배수(BTC 1시간 로그 수익률 ${ALT_AI3_SIZE36.bvol[0]}봉 표준편차가 그 ${ALT_AI3_SIZE36.bvol[1]}봉 평균의 ${ALT_AI3_SIZE36.bvol[2]}배 초과면 ${ALT_AI3_SIZE36.bvol[3]}배) × 신호 크기 배수(판단 봉 마감 기준 · 롱숏 비율 · 미결제약정은 마감 5분 전 5분 통계 · 자료가 없으면 그 규칙만 건너뜀: ${altSigText()}) · 수익 잠금 · 본전 잠금은 봉 마감 때 판단해 다음 봉부터 적용 · 봉 마감 순서: 보유 시간 청산 → 조기 손절 → 수익 잠금 · 다음 봉 시가 진입 · 같은 종목 재진입 대기 없음 · 다른 전략이 가진 종목은 실거래에서 다음 순위로 대체`;
+		`수량: 손절에 걸려도 ${symLev ? `크기 기준 금액($${fmtUsd(sb)}${compound ? ' × 평가 자산 ÷ 투자 금액' : ''})` : compound ? '평가 자산' : '투자 금액'}의 ${+(ALT_AI3_V36.risk * 100).toFixed(2)}%(숏② P4는 ${+(ALT_AI3_V36.P4 * 100).toFixed(3)}%)만 잃도록 정하고 최대 ${symLev ? '크기 기준 금액' : compound ? '평가 자산' : '투자 금액'}/${slots} × ${ALT_AI3_V36.capMult}${symLev ? ` · 종목별 레버리지 = floor(1 ÷ (손절 거리 비율 + ${ALT_AI3_PLEV.buf * 100}%)), 1 ~ ${lev}배 (강제청산가가 손절가보다 늘 더 멀리)` : ' × 레버리지'} · 진입 크기 × 낙폭 배수(봉 마감 평가 자산이 최고값보다 ${compound ? '최고값' : '투자 금액'}의 ${ALT_AI3_SIZE36.dd[0]}% 이하로 줄었으면 1배 · ${ALT_AI3_SIZE36.dd[1]}% 이상 ${ALT_AI3_SIZE36.dd[2]}배 · 사이는 직선) × BTC 변동성 배수(BTC 1시간 로그 수익률 ${ALT_AI3_SIZE36.bvol[0]}봉 표준편차가 그 ${ALT_AI3_SIZE36.bvol[1]}봉 평균의 ${ALT_AI3_SIZE36.bvol[2]}배 초과면 ${ALT_AI3_SIZE36.bvol[3]}배) × 신호 크기 배수(판단 봉 마감 기준 · 롱숏 비율 · 미결제약정은 마감 5분 전 5분 통계 · 자료가 없으면 그 규칙만 건너뜀: ${altSigText()}) · 수익 잠금 · 본전 잠금은 봉 마감 때 판단해 다음 봉부터 적용 · 봉 마감 순서: 보유 시간 청산 → 조기 손절 → 수익 잠금 · 다음 봉 시가 진입 · 같은 종목 재진입 대기 없음 · 다른 전략이 가진 종목은 실거래에서 다음 순위로 대체`;
 	const rules = ai3 ? rulesAi3 : v12 ? rules12 : v11 ? rules11 : `B 급락 후 반등 돌파: ${B.L}시간 전 종가보다 최근 ${B.L}시간 최저가가 −${B.X}% 이상 + 종가가 직전 ${B.brk}봉 최고가 돌파 → 롱, 손절 ${B.stop}×ATR · 급락분 ${B.tgt * 100}% 회복 시 익절 · 최대 ${B.hold}시간` +
 		` / M 급등 추세 연장: 종가가 ${M.L}시간 전 종가보다 +${M.X}% 이상 + 직전 ${M.brk}봉 최고가 돌파(신고가) → 롱, 손절 ${M.stop}×ATR · 상승폭만큼 더 오르면 익절 · 최대 ${M.hold}시간` +
 		` · 다음 봉 시가 진입 · 신호 강도 큰 순 · 같은 종목 재진입 ${ALT2.cool}시간 대기`;
+	const levDist = symLev && result.trades.length ? (() => { const m = new Map(); for (const x of result.trades) m.set(x.lev, (m.get(x.lev) || 0) + 1); return ` · 종목별 레버리지 평균 ${(result.trades.reduce((sum, x) => sum + x.lev, 0) / result.trades.length).toFixed(2)}배 (${[...m].sort((a, b) => a[0] - b[0]).map(([v, n]) => `${v}배 ${n}건`).join(' · ')})`; })() : '';
 	const famLine = (k, name) => { const f = famStats(k); return `${name} ${k} ${f.n}건 ${money(f.pnl)} (승률 ${f.win.toFixed(1)}%)`; };
 	const famText = ai3 ? [famLine('WS4', '숏'), famLine('M3', '롱'), famLine('M4', '롱'), famLine('P4', '숏')].join(' · ') : v12 ? `롱① M2 ${famStats('M2').n}건 ${money(famStats('M2').pnl)} (승률 ${famStats('M2').win.toFixed(1)}%) · 롱② B2 ${famStats('B2').n}건 ${money(famStats('B2').pnl)} (승률 ${famStats('B2').win.toFixed(1)}%) · 숏 P ${famStats('P').n}건 ${money(famStats('P').pnl)} (승률 ${famStats('P').win.toFixed(1)}%)`
 		: `${v11 ? '롱' : 'B'} ${fb.n}건 ${money(fb.pnl)} (승률 ${fb.win.toFixed(1)}%) · ${v11 ? '숏' : 'M'} ${fm.n}건 ${money(fm.pnl)} (승률 ${fm.win.toFixed(1)}%)`;
 	const validationText = `${ai3 ? 'AI3 알트코인 급등 반전 개정 v36 (숏 2종 + 롱 2종 · 거래당 위험 1.7%, 숏② P4 0.567% · WS4 1/3 익절 · WS4 조기 손절 · M3 본전 잠금 · M3 쏠림 필터 · M3 최대 3종목 · 진입 크기: 낙폭 · BTC 변동성 · 주문 흐름 · 롱숏 비율 · 최대 5종목)' : v12 ? '알트코인 급등락 추세추종 V1.2 (롱 2종 + 숏 1종 · 국면 전환 · 거래량 확인)' : v11 ? '알트코인 급등락 추세추종 V1.1 (롱·숏 국면 전환)' : '알트코인 급등락 추세추종 V1.0 (롱 전용)'} · 투자 금액 $${fmtUsd(capital)} · 최대 ${slots}종목 · 종목당 증거금 ${compound ? '평가 자산' : '투자 금액'}/${slots} (시작 $${fmtUsd(margin)} × ${lev}배 = 포지션 $${fmtUsd(margin * lev)}) · 매시간 24시간 거래대금 1~${ALT2.top}위 알트 감시 (선물 ${eligibleCount}종목 중 후보 ${symbols.length}종목). ${rules}. ` +
-		`결과: ${famText}${ai3 ? ` · 청산 이유 ${Object.entries(result.trades.reduce((m, x) => { const r = x.reason.replace(/^\[[^\]]*\] /, ''); m[r] = (m[r] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]).map(([r, n]) => `${r} ${n}건`).join(' · ')}` : ''} · 거래 종목 ${uniqueSymbols}개 · 평균 보유 ${avgHold.toFixed(1)}시간 · 강제청산 ${result.liquidations}건${result.halted ? ' · 계좌 자산이 0이 되어 거래 중단' : ''}${result.openAtEnd ? ` · 기간 종료 시 보유 ${result.openAtEnd}건은 종가 청산` : ''}. ` +
+		`결과: ${famText}${ai3 ? ` · 청산 이유 ${Object.entries(result.trades.reduce((m, x) => { const r = x.reason.replace(/^\[[^\]]*\] /, ''); m[r] = (m[r] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]).map(([r, n]) => `${r} ${n}건`).join(' · ')}` : ''} · 거래 종목 ${uniqueSymbols}개 · 평균 보유 ${avgHold.toFixed(1)}시간 · 강제청산 ${result.liquidations}건${levDist}${result.halted ? ' · 계좌 자산이 0이 되어 거래 중단' : ''}${result.openAtEnd ? ` · 기간 종료 시 보유 ${result.openAtEnd}건은 종가 청산` : ''}. ` +
 		`${fundingLabel} · 펀딩비 순${result.fundingTotal >= 0 ? '지불' : '수령'} ${money(-result.fundingTotal)}. 복리 ${compound ? 'ON' : 'OFF'}. ` +
+		(symLev ? `레버리지 방식: 종목별 (최대 ${lev}배 · 크기 기준 금액 $${fmtUsd(sb)} — 포지션 크기는 크기 기준 금액으로 정하고, 수익률 · MDD는 투자 금액 $${fmtUsd(capital)} 기준). ` : '') +
 		(ai3 ? `v36 신호 크기 자료: 현물 1시간봉 ${spotInfo && spotInfo.ok ? `짝 ${spotInfo.paired}종목${spotInfo.failed ? ` · 받지 못한 ${spotInfo.failed}종목은 현물 비중 규칙 건너뜀` : ''} (현물 짝이 없는 종목은 현물 비중 0)` : `받지 못함 (${spotInfo?.msg || '오류'} — 현물 비중 규칙 모두 건너뜀)`} · 롱숏 비율 · 미결제약정 5분 통계(data.binance.vision 일별 파일, 파일이 아직 없는 최근 3일은 바이낸스 선물 API) ${P.metDays.size}일${P.metFailed ? ` · 받지 못한 ${P.metFailed}일은 그 규칙 건너뜀` : ''}${result.metNeed.length ? ` · 아직 확인하지 못한 날 ${result.metNeed.length}개` : ''} (공개 5분 통계는 2021-12 무렵부터라 그 전에는 롱숏 · 미결제약정 규칙 없이 계산). ` : '') +
 		`수량은 실거래처럼 거래소 시장가 수량 단위로 내리고 최소 주문 금액 미만이면 진입하지 않습니다(현재 거래소 규칙 기준). 실거래(SIKJIN Real Trader)도 같은 규칙·같은 계산식이며, 실거래 VS 시뮬레이션 비교 화면에서 거래 단위로 맞춰 볼 수 있습니다. 현재 상장 중인 선물만 받을 수 있어 기간 중 상장폐지된 종목은 빠져 있습니다(생존 편향).`;
 	const rowsBySymbol = new Map();
@@ -3330,23 +3351,31 @@ function updateMinCapNote() {
 	const all = round(s.need[n - 1]), p95 = round(s.need[Math.max(0, Math.ceil(n * .95) - 1)]);
 	const k = skipped(s.capital), pct = c => Math.round(c / n * 100);
 	const rule = s.alt
-		? `종목마다 그 종목의 바이낸스 선물 최소 주문(대부분 주문 금액 5 USDT 이상)으로 계산 · ${s.scalp ? `종목당 주문 금액 = 투자 금액(복리 ON이면 평가 자산) × ${SCALP.frac * 100}% × 레버리지 ${s.leverage}배` : s.v1 ? `종목당 주문 금액 = 손절(4×ATR)에 걸리면 투자 금액의 ${(V1.risk * 100 * s.leverage).toFixed(1)}%를 잃는 크기(보통 투자 금액의 ${(4 * s.leverage).toFixed(0)} ~ ${(23 * s.leverage).toFixed(0)}%, 최대 ${V1.capPos * 100 * s.leverage}%)` : `종목당 주문 금액 = 투자 금액 ÷ 최대 ${s.slots}종목 × 레버리지${s.ai3 ? ' (AI3 는 손절 위험 1.5% 기준이라 더 작음)' : ''}`}${s.noRule ? ` · 거래소 규칙이 없는 종목(상장 폐지 등) 진입 ${s.noRule}회는 제외` : ''}`
+		? `종목마다 그 종목의 바이낸스 선물 최소 주문(대부분 주문 금액 5 USDT 이상)으로 계산 · ${s.scalp ? `종목당 주문 금액 = 투자 금액(복리 ON이면 평가 자산) × ${SCALP.frac * 100}% × 레버리지 ${s.leverage}배` : s.v1 ? `종목당 주문 금액 = 손절(4×ATR)에 걸리면 투자 금액의 ${(V1.risk * 100 * s.leverage).toFixed(1)}%를 잃는 크기(보통 투자 금액의 ${(4 * s.leverage).toFixed(0)} ~ ${(23 * s.leverage).toFixed(0)}%, 최대 ${V1.capPos * 100 * s.leverage}%)` : s.levMode === 'sym' ? `종목당 주문 금액 = 크기 기준 금액($${fmtUsd(s.sizeBase)}) × 손절 위험 ${+(ALT_AI3_V36.risk * 100).toFixed(2)}% ÷ 손절 거리 비율, 최대 크기 기준 금액 ÷ ${s.slots}종목 × ${ALT_AI3_V36.capMult} (종목별 레버리지 방식 — 투자 금액을 바꿀 때 크기 기준 금액도 같은 비율로 바꾼다고 보고 계산)` : `종목당 주문 금액 = 투자 금액 ÷ 최대 ${s.slots}종목 × 레버리지${s.ai3 ? ` (AI3 는 손절 위험 ${+(ALT_AI3_V36.risk * 100).toFixed(2)}% 기준이라 더 작음)` : ''}`}${s.noRule ? ` · 거래소 규칙이 없는 종목(상장 폐지 등) 진입 ${s.noRule}회는 제외` : ''}`
 		: (() => { const [sym, r] = [...s.used][0]; return `바이낸스 ${escHtml(sym)} 선물 최소 주문: 수량 ${escHtml(r.step)} 단위 · 주문 금액 ${r.minNotional} USDT 이상`; })();
 	const now = !k ? `<span class="positive">이번 투자 금액 $${fmtUsd(s.capital)}이면 모든 ${subj} 실거래에서도 주문됩니다</span>`
 		: s.alt ? `<span class="negative">이번 투자 금액 $${fmtUsd(s.capital)}이면 ${k}회(${pct(k)}%)가 최소 주문 미만이라 진입하지 못합니다</span> (이 시뮬레이션도 실거래처럼 건너뛰고 계산한 결과입니다)`
 		: `<span class="negative">이번 투자 금액 $${fmtUsd(s.capital)}이면 ${k}건(${pct(k)}%)이 최소 주문 미만이라 실거래에서는 진입하지 못해 결과가 이 시뮬레이션과 달라집니다</span>`;
 	// 다시 실행하기 전에 투자 금액만 바꾼 경우: 레버리지 · 복리(· 최대 종목 수)가 같으면 수량이 투자 금액에 비례하므로 바로 계산
 	const input = Number($('capital').value);
-	const sameRun = Number($('leverage').value) === s.leverage && ($('compounding').value === 'on') === s.compound && (!s.alt || s.v1 || s.scalp || Number($('altSlots').value) === s.slots); // V1 은 최대 6종목 · AI 초단타는 2종목 고정
+	const sameRun = Number($('leverage').value) === s.leverage && ($('compounding').value === 'on') === s.compound && (!s.alt || s.v1 || s.scalp || Number($('altSlots').value) === s.slots) && (!s.ai3 || ($('ai3LevMode').value === 'sym' ? 'sym' : 'all') === (s.levMode || 'all')); // V1 은 최대 6종목 · AI 초단타는 2종목 고정 · AI3 레버리지 방식
 	const typed = !sameRun ? ` · 레버리지 · 복리${s.alt && !s.v1 && !s.scalp ? ' · 최대 종목 수' : ''}를 바꿨으니 다시 실행해야 맞는 금액이 나옵니다`
 		: input > 0 && input !== s.capital ? ` · 입력한 $${fmtUsd(input)}(다시 실행 전)이면 ${skipped(input) ? `<span class="negative">${skipped(input)}${unit}(${pct(skipped(input))}%) 진입 못함</span>` : '<span class="positive">모두 주문됨</span>'}` : '';
 	el.className = `strategy-note mincap-note ${k ? 'warn' : 'ok'}`;
-	el.innerHTML = `<b>실거래 최소 투자 금액</b> (이 백테스트 ${what} ${n}${unit} · 레버리지 ${s.leverage}배 · 복리 ${s.compound ? 'ON' : 'OFF'}): 모든 ${subj} 주문되려면 <b>$${fmtUsd(all)}</b> 이상${p95 < all ? ` (${what}의 95%는 $${fmtUsd(p95)} 이상이면 주문)` : ''} — ${now}${typed}.`
-		+ `<br><span class="mincap-rule">${rule}. 레버리지를 올리면 같은 투자 금액으로 주문 수량이 커져 필요한 금액이 줄지만, 그만큼 거래당 위험도 커집니다. 가격 · 변동성이 바뀌면 달라지므로 여유 있게 넣으세요.</span>`;
+	el.innerHTML = `<b>실거래 최소 투자 금액</b> (이 백테스트 ${what} ${n}${unit} · 레버리지 ${s.levMode === 'sym' ? `종목별 ≤${s.leverage}배 · 크기 기준 $${fmtUsd(s.sizeBase)}` : `${s.leverage}배`} · 복리 ${s.compound ? 'ON' : 'OFF'}): 모든 ${subj} 주문되려면 <b>$${fmtUsd(all)}</b> 이상${p95 < all ? ` (${what}의 95%는 $${fmtUsd(p95)} 이상이면 주문)` : ''} — ${now}${typed}.`
+		+ `<br><span class="mincap-rule">${rule}. ${s.levMode === 'sym' ? '종목별 레버리지 방식에서는 레버리지(최대)를 올려도 주문 수량은 그대로이고 증거금만 줄어듭니다. 크기 기준 금액을 올리면 주문 수량이 커져 필요한 금액이 줄지만, 그만큼 투자 금액 대비 위험도 커집니다.' : '레버리지를 올리면 같은 투자 금액으로 주문 수량이 커져 필요한 금액이 줄지만, 그만큼 거래당 위험도 커집니다.'} 가격 · 변동성이 바뀌면 달라지므로 여유 있게 넣으세요.</span>`;
 	el.hidden = false;
 }
-for (const id of ['capital', 'leverage', 'compounding', 'altSlots']) { $(id).addEventListener('input', updateMinCapNote); $(id).addEventListener('change', updateMinCapNote); }
+for (const id of ['capital', 'leverage', 'compounding', 'altSlots', 'ai3LevMode']) { $(id).addEventListener('input', updateMinCapNote); $(id).addEventListener('change', updateMinCapNote); }
 
+// AI3 종목별 레버리지 방식 입력: 레버리지 = 종목별 최대 레버리지 (1 ~ ALT_AI3_PLEV.max) · 크기 기준 금액 = 투자 금액 ~ 투자 금액 × baseMax (비우면 투자 금액)
+function ai3LevInput(ai3, capital, leverage) {
+	if (!ai3 || $('ai3LevMode').value !== 'sym') return { levMode: 'all', sizeBase: null };
+	if (!(Number.isInteger(leverage) && leverage >= 1 && leverage <= ALT_AI3_PLEV.max)) throw new Error(`종목별 레버리지 방식의 최대 레버리지는 1 ~ ${ALT_AI3_PLEV.max}배 정수로 입력하세요.`);
+	const raw = $('ai3SizeBase').value.trim(), sizeBase = raw === '' ? capital : Number(raw);
+	if (!Number.isFinite(sizeBase) || sizeBase < capital - 1e-9 || sizeBase > capital * ALT_AI3_PLEV.baseMax + 1e-9) throw new Error(`크기 기준 금액은 투자 금액($${fmtUsd(capital)}) ~ 투자 금액의 ${ALT_AI3_PLEV.baseMax}배($${fmtUsd(capital * ALT_AI3_PLEV.baseMax)}) 사이로 입력하세요 (비우면 투자 금액).`);
+	return { levMode: 'sym', sizeBase };
+}
 async function runBacktest() {
 	const button=$('runButton');button.disabled=true;setStatus('바이낸스 데이터 수집 중');
 	$('minCapNote').hidden=true;MINCAP_STATE=null;MINCAP_TICKET++; // 이전 결과의 최소 금액 안내는 새 결과가 나올 때까지 숨김
@@ -3395,13 +3424,14 @@ async function runBacktest() {
 			const fundingMode=$('funding').value;
 			const slots=Number($('altSlots').value)||ALT_SLOT_DEFAULT;
 			if(altVer==='ai3'&&!(slots>=1&&slots<=ALT_AI3.slots))throw new Error(`AI3 는 최대 ${ALT_AI3.slots}종목까지만 허용합니다.`);
-			const alt=await runAltBacktest({start,end,commission,leverage,fundingMode,capital,compound,slots,version:altVer,directions:altV11?directions:null});
+			const {levMode,sizeBase}=ai3LevInput(altVer==='ai3',capital,leverage); // AI3 종목별 레버리지 방식 (아니면 'all' · null)
+			const alt=await runAltBacktest({start,end,commission,leverage,fundingMode,capital,compound,slots,version:altVer,directions:altV11?directions:null,levMode,sizeBase});
 			statsForResult(alt.result);renderTrades(alt.result.trades);
 			const chartSymbol=alt.result.trades.length?alt.result.trades[alt.result.trades.length-1].symbol:null;
 			if(chartSymbol)loadTradeChart(alt.rowsBySymbol.get(chartSymbol),alt.result.trades,{symbol:chartSymbol,rowsBySymbol:alt.rowsBySymbol});
-			$('periodLabel').textContent=`알트 ${alt.candidates}종목 · 1h · 투자 금액 $${fmtUsd(capital)} · 레버리지 ${leverage}x · 최대 ${slots}종목 · ${altVer==='ai3'?(directions.long&&directions.short?'롱·숏':directions.long?'롱만':'숏만'):altV11?(directions.long&&directions.short?'롱·숏 (BTC 20일선 국면)':directions.long?'롱만':'숏만'):'롱 전용'} · 복리 ${compound?'ON':'OFF'}`;
+			$('periodLabel').textContent=`알트 ${alt.candidates}종목 · 1h · 투자 금액 $${fmtUsd(capital)} · ${levMode==='sym'?`레버리지 종목별 ≤${leverage}x · 크기 기준 $${fmtUsd(sizeBase)}`:`레버리지 ${leverage}x`} · 최대 ${slots}종목 · ${altVer==='ai3'?(directions.long&&directions.short?'롱·숏':directions.long?'롱만':'숏만'):altV11?(directions.long&&directions.short?'롱·숏 (BTC 20일선 국면)':directions.long?'롱만':'숏만'):'롱 전용'} · 복리 ${compound?'ON':'OFF'}`;
 			$('strategyNote').hidden=false;$('strategyNote').textContent=alt.validationText;
-			renderMinCapNote(alt.result,null,{capital,leverage,compound,alt:true,slots,ai3:altVer==='ai3'}); // 실거래 최소 투자 금액 (종목마다 바이낸스 최소 주문)
+			renderMinCapNote(alt.result,null,{capital,leverage,compound,alt:true,slots,ai3:altVer==='ai3',levMode,sizeBase}); // 실거래 최소 투자 금액 (종목마다 바이낸스 최소 주문)
 			setStatus(`알트 ${alt.candidates}종목 백테스트 완료 · 거래 ${alt.result.trades.length}건`,true);
 			return;
 		}
@@ -4488,6 +4518,8 @@ const STRATEGY_GUIDES = {
 				'<b>예시</b> (투자 금액 400 USDT · 1배 · 5종목): 롱② M4는 손절 거리가 58%면 400 × 1.7% ÷ 0.58 ≈ <b>11.7 USDT</b>, 롱① M3는 손절 거리가 15%면 400 × 1.7% ÷ 0.15 ≈ 45 USDT × 신호 크기 1.5배 ≈ <b>68 USDT</b>. ②의 한도는 400 ÷ 5 × 1.5 = 120 USDT입니다. 크기는 달라도 손절에 걸리면 어느 쪽이든 약 6.8 USDT(× 크기 배수)를 잃습니다.',
 				'<b>그래서 투자 금액 대부분이 비어 있는 것이 정상입니다</b>: 5년 연구(400 USDT · 1배)에서 포지션에 들어간 금액은 평균 투자 금액의 <b>약 20%</b>(중앙값 17% · 시간의 90%는 43% 이하 · 포지션이 하나도 없는 시간 10%)였습니다. 남는 금액은 손절이 여러 번 이어져도(5년 MDD −16%) 다음 신호를 같은 크기로 받기 위한 여유이고, 수익률 · MDD는 이 투자 금액 전체를 기준으로 계산한 값입니다.',
 				'<b>레버리지를 올리면</b>: ① 포지션 금액은 레버리지와 상관없어 그대로이고 증거금만 1/레버리지로 줄어, 비어 보이는 금액은 오히려 커집니다(5년 연구 평균 증거금: 1배 20% → 2배 11% → 3배 7% → 5배 4%). 또 롱② M4처럼 손절이 먼 거래는 손절 전에 강제청산될 수 있어(5년 2배 16건 · 3배 106건 · 5배 452건) 1배를 권장합니다.',
+				'<b>종목별 레버리지 방식 (같은 거래를 더 적은 투자 금액으로)</b>: 레버리지 방식을 <b>종목별</b>로 고르면 포지션마다 레버리지 = floor(1 ÷ (손절 거리 비율 + 5%))를 1배 ~ 입력한 최대 레버리지(1 ~ 10배) 안에서 따로 정합니다. 강제청산가가 늘 손절가보다 가격의 약 4.5% 더 멀어 강제청산이 나지 않습니다. 포지션 금액은 <b>크기 기준 금액</b>(비우면 투자 금액 · 투자 금액의 1 ~ 3배)으로 위 ① ②를 계산하고 ②에 레버리지를 곱하지 않아, 1배 방식과 같은 크기입니다(③은 남은 현금 × 그 종목 레버리지).',
+				'<b>예시</b> (크기 기준 400 · 투자 금액 200 · 최대 5배 · 5종목): 5년 연구에서 거래 5,186건이 1배 · 투자 금액 400과 <b>완전히 같았고</b> 강제청산 0건, 증거금은 크기 기준 금액의 평균 5% · 최대 25%(= 투자 금액 200의 최대 약 50%)였습니다. USDT 손익은 같지만 수익률 · MDD %는 줄인 투자 금액 기준이라 둘 다 약 2배로 보입니다(5년 +749% · MDD −16% → +1,497% · −32%). 크기 기준을 투자 금액의 3배로 해도 거래는 같았지만 MDD가 투자 금액의 −49%까지 가므로 2배 이하를 권장합니다.',
 				'<b>최소 주문 금액</b>: 계산한 포지션 금액이 바이낸스 최소 주문 금액(대부분 5 USDT)보다 작으면 그 신호는 건너뜁니다. 투자 금액 400 USDT면 5년 신호의 약 22%(롱② M4 49% · 숏② P4 28% · 롱① M3 23% · 숏① WS4 6%)가 여기에 걸립니다(1,000 USDT면 약 4%).',
 			] },
 			{
