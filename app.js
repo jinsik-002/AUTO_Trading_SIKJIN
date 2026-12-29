@@ -19,7 +19,7 @@ const RECOMMENDED = {
 	ai2: { leverage: 1, compound: false, why: '1배 · 복리 OFF 권장 (복리 ON은 MDD −48% · 2배부터 강제청산 위험)' },
 	ai2k: { leverage: 1, compound: false, why: '1배 · 복리 OFF 권장 (복리 ON은 MDD −42%)' },
 	ai2v2: { leverage: 1, compound: false, why: '연구(2026-05-29 ~ 12-24 SOXL 선물, 수수료 0.05% · 실제 펀딩비): 1배·복리 OFF +196% · MDD 고점 대비 −13.5% (투자 금액 대비 −21.0%) · 하루 손익 흔들림 AI2의 절반 · 2배는 투자 금액 대비 MDD −42%' },
-	ai2v3: { leverage: 1, compound: false, why: '연구(2026-05-29 ~ 12-24 SOXL 선물, 수수료 0.05% · 실제 펀딩비): 1배·복리 OFF +154% · MDD 고점 대비 −11.3% (투자 금액 대비 −15.0%) · 6 ~ 12월 7달 중 6달 +15% 이상 · 하루 손익 흔들림 V2의 0.7배 · AI1 칸은 추세 방향으로만 진입 · 투자 금액 × 레버리지 800 USDT 이상 권장 (AI1 칸 1/3 분할 익절 최소 주문)' },
+	ai2v3: { leverage: 1, compound: false, why: '연구(2026-05-29 ~ 12-29 SOXL 선물, 수수료 0.05% · 실제 펀딩비): 1배·복리 OFF +171% · MDD 고점 대비 −12.3% (투자 금액 대비 −16.9%) · 6 ~ 12월 7달 중 6달 +15% 이상 · 하루 손익 흔들림 V2의 0.7배 · AI1 칸은 추세 방향으로만 진입 · 숏 청산 때 바로 롱 반전(12-29) · 투자 금액 × 레버리지 800 USDT 이상 권장 (AI1 칸 1/3 분할 익절 최소 주문)' },
 	ai2b: { leverage: 1, compound: true, why: '7년 연구: 1배·복리 ON +504% (MDD −18.6%) · 투자 금액 × 레버리지 2,000 USDT 이상 권장' },
 	ai2e: { leverage: 2, compound: false, why: '7년(~12-25, 12-25 개선 규칙): 2배·복리 OFF +336% (MDD −11.2%) · 세 슬리브가 투자 금액을 1/3씩 쓰므로 2배여도 슬리브당 최대 2/3 · 투자 금액 × 레버리지 3,000 USDT 이상 권장' },
 	aiv1: { leverage: 1, compound: false, why: '6.5년 연구(2020-06~2026-12, 상장폐지 종목 포함): 1배·복리 OFF +243% (연 +37%) · MDD 투자금 대비 −28.1% · 고점 대비 −15.8% · 학습 연 36% / 검증 연 38% · 2배는 투자금 대비 MDD −56% · 투자 금액 600 USDT 이상 권장(최소 주문 금액)' },
@@ -1354,8 +1354,8 @@ function ai2v2Step(sl, sig, i, side, entI, directions, last = null, p = AI2V2_PA
 			if (conf) { if (side * a < p.lineExit) reason = '추세 약화 (라인 합의 25% 미만)'; }
 			else {
 				const e = sig[entI];
-				if (side * (s.close - e.close) < -p.protect * e.atr) { reason = '가짜 돌파 보호 청산 (1 ATR 역행)'; failed = true; }
-				else if (i - entI >= p.confirmBars) { reason = '돌파 확인 실패 (3봉 안에 라인 합의 50% 미달)'; failed = true; }
+				if (side * (s.close - e.close) < -p.protect * e.atr) { reason = `가짜 돌파 보호 청산 (${p.protect} ATR 역행)`; failed = true; } // 기본 1 ATR · V3 반전 롱 2 ATR
+				else if (i - entI >= p.confirmBars) { reason = `돌파 확인 실패 (${p.confirmBars}봉 안에 라인 합의 50% 미달)`; failed = true; } // 기본 3봉 · V3 반전 롱 6봉
 			}
 			if (!reason && known) { // 빠른 청산: 진입 뒤 최고(숏 최저) 종가가 진입 종가에서 진입 봉 ATR × 3.5 넘게 갔고, 종가가 EMA8 을 거꾸로 깸
 				const e = sig[entI];
@@ -1375,16 +1375,16 @@ function ai2v2Step(sl, sig, i, side, entI, directions, last = null, p = AI2V2_PA
 	if (enter && ai2v2Off(enter, directions)) enter = 0;
 	return { reason, enter };
 }
-function runAi2v2Sleeve(rows, commissionRate, compound, directions, sl, capital, sig, startIndex = 0, p = AI2V2_PARAMS) {
-	let equity = capital, side = 0, qty = 0, entry = 0, entryFee = 0, entryTime = 0, entryIndex = -1;
+function runAi2v2Sleeve(rows, commissionRate, compound, directions, sl, capital, sig, startIndex = 0, p = AI2V2_PARAMS, rev = false) { // rev: V3 숏 청산 → 롱 반전 (ai2v3Step)
+	let equity = capital, side = 0, qty = 0, entry = 0, entryFee = 0, entryTime = 0, entryIndex = -1, revPos = false; // revPos = 지금 포지션이 반전 롱
 	let positionFunding = 0, fundingTotal = 0, lastTime = null, lastFast = null;
 	const equityCurve = [], trades = [];
 	const closeAll = (row, price, reason) => {
 		const fee = qty * price * commissionRate, gross = side * (price - entry) * qty;
 		equity += gross - fee;
 		trades.push({ entryTime, exitTime: row.time, side: side === 1 ? '롱' : '숏', entry, exit: price, qty, reason: `[${sl.name}] ${reason}`,
-			pnl: gross - fee - entryFee - positionFunding, funding: positionFunding });
-		side = 0; qty = 0; entry = 0; entryFee = 0; positionFunding = 0; entryIndex = -1;
+			pnl: gross - fee - entryFee - positionFunding, funding: positionFunding, ...(revPos ? { reversal: true } : {}) });
+		side = 0; qty = 0; entry = 0; entryFee = 0; positionFunding = 0; entryIndex = -1; revPos = false;
 	};
 	for (let i = startIndex; i < rows.length; i++) {
 		const row = rows[i], held = side, previousTime = lastTime;
@@ -1397,13 +1397,14 @@ function runAi2v2Sleeve(rows, commissionRate, compound, directions, sl, capital,
 		}
 		equityCurve.push({ time: row.time, equity: equity + (side ? side * (row.close - entry) * qty : 0) });
 		if (held && !side) continue; // 강제 청산된 봉: 다시 진입하지 않음
-		const { reason, enter } = ai2v2Step(sl, sig, i, side, side ? entryIndex : null, directions, lastFast, p);
-		if (reason) { if (reason === AI2V2_FAST_REASON) lastFast = { side, index: i }; closeAll(row, row.close, reason); } // 봉 마감 종가 청산 → 같은 봉 진입 가능
+		const { reason, enter, isRev } = rev ? ai2v3Step(sl, sig, i, side, side ? entryIndex : null, directions, lastFast, p, revPos && side === 1)
+			: ai2v2Step(sl, sig, i, side, side ? entryIndex : null, directions, lastFast, p);
+		if (reason) { if (reason === AI2V2_FAST_REASON) lastFast = { side, index: i }; closeAll(row, row.close, reason); } // 봉 마감 종가 청산 → 같은 봉 진입 가능 (V3: 숏 청산 → 롱 반전)
 		if (!enter || !(equity > 0)) continue;
 		const base = compound ? Math.max(0, equity) : capital;
 		const size = Math.min(base * AI2_SIZE_PCT / 100 / row.close * LEVERAGE, Math.max(0, equity) * LEVERAGE / row.close); // 칸 금액 × 레버리지 전액
 		if (!(size > 0) || !isFinite(size)) continue;
-		side = enter; qty = size; entry = row.close; entryTime = row.time; entryIndex = i; lastFast = null;
+		side = enter; qty = size; entry = row.close; entryTime = row.time; entryIndex = i; lastFast = null; revPos = !!isRev;
 		entryFee = qty * entry * commissionRate; equity -= entryFee;
 	}
 	if (side) closeAll(rows[rows.length - 1], rows[rows.length - 1].close, '기간 종료');
@@ -1432,10 +1433,41 @@ const AI2V3_PARAMS = { ...AI2V2_PARAMS, flipWin: 120, flipMin: 4 };
 const AI2V3_V2_SLEEVES = [{ name: '합의', kind: 'cons', weight: 1 / 3 }, { name: '초반', kind: 'early', weight: 1 / 3 }];
 const AI2V3_AI1_FILTER = { '슈퍼트렌드': { trendSma: 50, boxBars: 24, boxAtr: 5 }, 'MACD': { trendSma: 50 } };
 const AI2V3_AI1_SLEEVES = AI1_SLEEVES.map(sleeve => ({ ...sleeve, weight: 1 / 6, ...AI2V3_AI1_FILTER[sleeve.name] }));
+// 2026-12-29 개선 (AI2V3_REV · ai2v3Step = strategies.AI2V3_REV · ai2v3_step): 숏 청산 = 롱 반전 — 하락 추세가 약해져 숏을 닫는 봉에 바로 롱 진입 (롱 청산은 숏으로 뒤집지 않음)
+// ① 합의 칸: 숏이 '추세 약화 (합의 25% 미만)'로 청산되고 같은 봉 일반 진입이 없으면 그 봉 종가에 롱. 반전 롱은 합의가 25% 이상이 되기 전까지(진입 다음 봉부터)
+//    합의 −50% 이하일 때만 청산(−70% 이하면 '반대 추세 전환') — 반전 직후엔 합의가 0 근처라 일반 규칙이면 바로 닫히기 때문. 25% 이상이 되면 일반 규칙
+// ② 초반 칸: 숏이 추세 약화(라인 합의 25% 미만) · 가짜 돌파 보호 청산 · 돌파 확인 실패로 청산되고 같은 봉 일반 진입이 없으면, 다툼 구간일 때 롱. 반전 롱은 확인 6봉 · 확인 전 보호 2 ATR
+// 두 칸 모두 미국장 휴장 시간 마감 봉에는 반전하지 않음 · LONG OFF 면 반전 없음
+// 연구 (1배 · 복리 OFF · 수수료 0.05%): 선물 2026-05-29 ~ 12-29 +149.2 → +170.7% (투자 금액 대비 MDD −15.0 → −16.9%) · ETF 2024-04 ~ 2026-05 +111.9 → +148.4% (−28.1 → −26.4%)
+const AI2V3_REV = { X: .5, confirmBars: 6, protect: 2 };
+const AI2V3_REV_EXIT = '반전 롱 역행 청산 (합의 −50% 이하)';
+function ai2v3Trig(kind, p) { // 반전하는 숏 청산 사유 (숏은 반전 포지션이 아니므로 기본 확인 봉 수 · 보호 ATR 문구)
+	return kind === 'cons' ? ['추세 약화 (합의 25% 미만)']
+		: ['추세 약화 (라인 합의 25% 미만)', `가짜 돌파 보호 청산 (${p.protect} ATR 역행)`, `돌파 확인 실패 (${p.confirmBars}봉 안에 라인 합의 50% 미달)`];
+}
+function ai2v3Step(sl, sig, i, side, entI, directions, last = null, p = AI2V3_PARAMS, rev = false, on = true) { // → { reason, enter, isRev(그 진입이 반전인지) }
+	// rev = 지금 포지션이 반전으로 연 롱인지 · on = 이 봉에 반전 규칙을 쓰는지 (시뮬레이터는 늘 · 실거래 비교는 새 판으로 판단한 봉부터)
+	const s = sig[i], cons = sl.kind === 'cons', R = AI2V3_REV;
+	rev = !!rev && side === 1;
+	const q = rev && !cons ? { ...p, confirmBars: R.confirmBars, protect: R.protect } : p; // 초반 칸 반전 롱: 확인 6봉 · 보호 2 ATR
+	let { reason, enter } = ai2v2Step(sl, sig, i, side, entI, directions, last, q);
+	if (rev && cons && entI != null && entI >= 0 && entI < i) {
+		let pend = true; // 반전 롱이 진입 다음 봉부터 아직 합의 25%에 못 감 → 합의 −50% 이하일 때만 청산
+		for (let j = entI + 1; j <= i; j++) if (side * sig[j].count / sig[j].members >= p.exit) { pend = false; break; }
+		if (pend) {
+			const sa = side * s.count / s.members;
+			reason = sa <= -R.X ? (sa <= -p.enter ? '반대 추세 전환' : AI2V3_REV_EXIT) : ai2v2Off(side, directions) ? '진입 방향 꺼짐' : null;
+			enter = reason ? ai2v2Step(sl, sig, i, 0, null, directions, last, p).enter : 0;
+		}
+	}
+	if (on && side === -1 && reason && !enter && ai2v3Trig(sl.kind, p).includes(reason) && !s.closed && directions.long && (cons || s.flips >= p.flipMin))
+		return { reason, enter: 1, isRev: true };
+	return { reason, enter, isRev: false };
+}
 function runAIStrategy2V3(rows, commissionRate, compound, directions, startIndex = 0) {
 	const sig = ai2v2Signals(rows, AI2V3_PARAMS); // 받은 봉 전체(시작일 전 1년 이력 포함)로 계산 — 실거래와 같은 1년 이력
 	const sleeves = [
-		...AI2V3_V2_SLEEVES.map(sl => ({ sl, result: runAi2v2Sleeve(rows, commissionRate, compound, directions, sl, INITIAL_EQUITY * sl.weight, sig, startIndex, AI2V3_PARAMS) })),
+		...AI2V3_V2_SLEEVES.map(sl => ({ sl, result: runAi2v2Sleeve(rows, commissionRate, compound, directions, sl, INITIAL_EQUITY * sl.weight, sig, startIndex, AI2V3_PARAMS, true) })), // 숏 청산 → 롱 반전
 		...AI2V3_AI1_SLEEVES.map(sl => ({ sl, result: runAI1Sleeve(rows, commissionRate, compound, directions, sl, INITIAL_EQUITY * sl.weight, startIndex) })),
 	];
 	const first = sleeves[0].result.equityCurve;
@@ -3540,9 +3572,9 @@ async function runBacktest() {
 			const longs=result.trades.filter(trade=>trade.side==='롱'),shorts=result.trades.filter(trade=>trade.side==='숏');
 			const sum=list=>list.reduce((total,trade)=>total+trade.pnl,0),signedUsd=v=>`${v>=0?'+':'-'}$${fmtUsd(Math.abs(v))}`,win=list=>list.length?list.filter(t=>t.pnl>0).length/list.length*100:0;
 			const months=Math.max(1e-9,(rows[rows.length-1].time-rows[0].time)/(30.44*24*HOUR));
-			const partials=result.trades.filter(trade=>trade.reason.includes('익절 후')).length;
+			const partials=result.trades.filter(trade=>trade.reason.includes('익절 후')).length,revs=result.trades.filter(trade=>trade.reversal);
 			const sleeveText=result.sleeves.map(item=>`${item.name} 칸(${item.weight>.3?'1/3':'1/6'}) ${formatPct(item.stats.total)} / MDD ${formatPct(item.stats.mdd)} / 승률 ${formatPct(item.stats.winRate)} / ${item.stats.trades}건`).join(' · ');
-			validationText=`${symbol!==AI2V3_SYMBOL?`⚠ ${AI2V3_SYMBOL} 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 종목이 다르면 성과가 크게 다를 수 있습니다. `:''}AI전략2 V3 (SOXL_V2 2칸 + AI1 2칸) · 1시간봉 · 투자 금액을 네 칸이 나눠 씀 (실거래와 같이 시작일 전 1년 봉까지 써서 계산): ① 합의 칸(1/3) — V2 합의 칸 그대로 (50시간 이동평균 방향 · MACD 4종 × 박스 4종 × 방향 전환 4종 = 64개 구성원 합의 70% 이상 진입 · 25% 미만 청산) ② 초반 칸(1/3) — V2 초반 칸(24봉 돌파 진입 · 3봉 안 라인 합의 50% 확인 · 1 ATR 역행 청산 · 라인 합의 25% 미만 청산 · 수익 3.5 ATR 뒤 EMA8 역돌파 빠른 청산)에 다툼 구간 조건: 최근 120봉 동안 50시간 이동평균 방향이 4번 이상 바뀌었을 때만 새 진입 / ①② 칸 금액${compound?'(복리: 칸 자산)':''} × 레버리지 전액 · 가격 손절 없음 · 뉴욕 금 17시 ~ 월 04시 마감 봉은 새 진입 없음 ③ 슈퍼트렌드 칸 · ④ MACD 칸(각 1/6) — AI전략1 두 슬리브 규칙 + 50시간 이동평균 방향으로만 진입 (슈퍼트렌드(10, 3) + EMA100 · 24봉 박스(고저폭 < ATR × 5)면 쉼 · 손절 1 ATR / MACD(12, 26, 9) 교차 · 손절 2 ATR, 칸 금액의 1.5% 위험, +1.5N에서 1/3 분할 익절 뒤 손절 진입가 -0.3N, 48봉 시간청산). 칸별 (각 칸 금액 기준) ${sleeveText}. 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2 V3 ${formatPct(v.total)} / 승률 ${formatPct(v.winRate)} / MDD ${formatPct(v.mdd)} / ${v.trades}건 (월 ${(v.trades/months).toFixed(1)}건 · 분할 익절 ${partials}건) · 롱 ${longs.length}건 ${signedUsd(sum(longs))} (승률 ${formatPct(win(longs))}) · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))} (승률 ${formatPct(win(shorts))}). 실거래는 네 칸이 순포지션 하나를 나눠 쓰므로 거래소 손절 주문 없이 AI1 칸 손절 · 분할 익절을 프로그램이 감시합니다.`;
+			validationText=`${symbol!==AI2V3_SYMBOL?`⚠ ${AI2V3_SYMBOL} 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 종목이 다르면 성과가 크게 다를 수 있습니다. `:''}AI전략2 V3 (SOXL_V2 2칸 + AI1 2칸) · 1시간봉 · 투자 금액을 네 칸이 나눠 씀 (실거래와 같이 시작일 전 1년 봉까지 써서 계산): ① 합의 칸(1/3) — V2 합의 칸 그대로 (50시간 이동평균 방향 · MACD 4종 × 박스 4종 × 방향 전환 4종 = 64개 구성원 합의 70% 이상 진입 · 25% 미만 청산) ② 초반 칸(1/3) — V2 초반 칸(24봉 돌파 진입 · 3봉 안 라인 합의 50% 확인 · 1 ATR 역행 청산 · 라인 합의 25% 미만 청산 · 수익 3.5 ATR 뒤 EMA8 역돌파 빠른 청산)에 다툼 구간 조건: 최근 120봉 동안 50시간 이동평균 방향이 4번 이상 바뀌었을 때만 새 진입 / ①② 칸 금액${compound?'(복리: 칸 자산)':''} × 레버리지 전액 · 가격 손절 없음 · 뉴욕 금 17시 ~ 월 04시 마감 봉은 새 진입 없음 · 숏 청산 → 롱 반전(12-29 개선: 숏을 닫는 봉에 일반 진입이 없으면 같은 봉 종가에 롱 — 합의 칸 반전 롱은 합의 25%에 닿기 전까지 −50% 이하일 때만 청산, 초반 칸 반전 롱은 6봉 확인 · 2 ATR 역행 청산) ③ 슈퍼트렌드 칸 · ④ MACD 칸(각 1/6) — AI전략1 두 슬리브 규칙 + 50시간 이동평균 방향으로만 진입 (슈퍼트렌드(10, 3) + EMA100 · 24봉 박스(고저폭 < ATR × 5)면 쉼 · 손절 1 ATR / MACD(12, 26, 9) 교차 · 손절 2 ATR, 칸 금액의 1.5% 위험, +1.5N에서 1/3 분할 익절 뒤 손절 진입가 -0.3N, 48봉 시간청산). 칸별 (각 칸 금액 기준) ${sleeveText}. 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2 V3 ${formatPct(v.total)} / 승률 ${formatPct(v.winRate)} / MDD ${formatPct(v.mdd)} / ${v.trades}건 (월 ${(v.trades/months).toFixed(1)}건 · 분할 익절 ${partials}건) · 롱 ${longs.length}건 ${signedUsd(sum(longs))} (승률 ${formatPct(win(longs))}) · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))} (승률 ${formatPct(win(shorts))}) · 그중 숏 청산 → 롱 반전 ${revs.length}건 ${signedUsd(sum(revs))} (승률 ${formatPct(win(revs))}). 실거래는 네 칸이 순포지션 하나를 나눠 쓰므로 거래소 손절 주문 없이 AI1 칸 손절 · 분할 익절을 프로그램이 감시합니다.`;
 		}
 		else if(strategy==='ai1'){
 			result=runAIStrategy1(rows,commission,compound,directions);
@@ -5038,16 +5070,17 @@ const STRATEGY_GUIDES = {
 	},
 	ai2v3: {
 		title: 'AI전략2 V3 (SOXL_V2 2칸 + AI1 2칸)',
-		tagline: 'SOXLUSDT 1시간봉 전용 · V2 두 칸(합의 · 초반)에 AI전략1 두 칸(슈퍼트렌드 · MACD)을 더해 달마다 고르게 · 초반 칸은 이동평균 방향이 자주 바뀌는 다툼 구간에서만 진입 · AI1 칸은 50시간 이동평균 방향으로만 진입 · 복리 OFF 권장',
-		tags: ['단일 종목', 'SOXLUSDT', '1시간봉 전용', '롱·숏', '네 칸(슬리브)', '다툼 구간 초반', 'AI1 추세 방향만', 'AI1 손절 프로그램 감시', '주말 진입 없음(V2 칸)'],
-		stats: [['수익률 (1배·OFF)', '+154%', 'positive'], ['MDD (자산 고점 대비)', '-11.3%', 'negative'], ['투자 금액 대비 최대 낙폭', '-15.0%', 'negative'], ['승률', '61%'], ['거래 수', '304건'], ['하루 손익 흔들림', '2.92% (V2 4.16%)']],
-		lead: 'SOXLUSDT 선물 1시간봉(2026-05-29 ~ 2026-12-24, 수수료 0.05% · 실제 펀딩비) 기준 1배·복리 OFF <b>+154%, MDD −11.3%(투자 금액 대비 −15.0%), 승률 61%, 304건</b>입니다. V2(+196%, 투자 금액 대비 −21.0%)보다 수익은 적지만 <b>하루 손익 흔들림이 2.92%(V2 4.16%)</b>로 줄었고, 9월이 +2% → +17%로 올라 <b>6 ~ 12월 7달 중 6달이 +15% 이상</b>(6월 +23 · 7월 +26 · 8월 +0 · 9월 +17 · 10월 +29 · 11월 +40 · 12월 +19)이었습니다. 성격이 다른 SOXL ETF 2년(2024-04 ~ 2026-05, 비용 0.08%)에서도 샤프 1.27(V2 0.89), 투자 금액 대비 최대 낙폭 −29%(V2 −55%)로 더 안정적이었습니다. 2026-12-25 저녁에 AI1 두 칸이 <b>50시간 이동평균 방향으로만</b> 들어가도록 고쳤습니다(아래 설명).',
+		tagline: 'SOXLUSDT 1시간봉 전용 · V2 두 칸(합의 · 초반)에 AI전략1 두 칸(슈퍼트렌드 · MACD)을 더해 달마다 고르게 · 초반 칸은 이동평균 방향이 자주 바뀌는 다툼 구간에서만 진입 · AI1 칸은 50시간 이동평균 방향으로만 진입 · 숏을 닫는 봉에 바로 롱 반전 · 복리 OFF 권장',
+		tags: ['단일 종목', 'SOXLUSDT', '1시간봉 전용', '롱·숏', '네 칸(슬리브)', '다툼 구간 초반', '숏 청산 → 롱 반전', 'AI1 추세 방향만', 'AI1 손절 프로그램 감시', '주말 진입 없음(V2 칸)'],
+		stats: [['수익률 (1배·OFF)', '+171%', 'positive'], ['MDD (자산 고점 대비)', '-12.3%', 'negative'], ['투자 금액 대비 최대 낙폭', '-16.9%', 'negative'], ['승률', '59%'], ['거래 수', '366건'], ['하루 손익 흔들림', '2.97% (V2 4.16%)']],
+		lead: 'SOXLUSDT 선물 1시간봉(2026-05-29 ~ 2026-12-29, 수수료 0.05% · 실제 펀딩비) 기준 1배·복리 OFF <b>+171%, MDD −12.3%(투자 금액 대비 −16.9%), 승률 59%, 366건</b>입니다(12-29 숏 청산 → 롱 반전 개선 포함 · 개선 전 같은 기간 +149%, 투자 금액 대비 −15.0%, 311건). V2(12-24까지 +196%, 투자 금액 대비 −21.0%)보다 수익은 적지만 <b>하루 손익 흔들림이 2.97%(V2 4.16%)</b>로 작고, <b>6 ~ 12월 7달 중 6달이 +15% 이상</b>(6월 +30 · 7월 +31 · 8월 +1 · 9월 +21 · 10월 +19 · 11월 +50 · 12월 +19)이었습니다. 성격이 다른 SOXL ETF 2년(2024-04 ~ 2026-05, 비용 0.08%)에서도 샤프 1.27(V2 0.89), 투자 금액 대비 최대 낙폭 −29%(V2 −55%)로 더 안정적이었고(반전 개선 전 수치), 반전 개선으로 ETF 수익이 더 늘었습니다(수수료 0.05% 기준 +112% → +148%). 2026-12-25 저녁에 AI1 두 칸이 <b>50시간 이동평균 방향으로만</b> 들어가도록, 12-29에 합의 · 초반 칸이 <b>숏을 닫는 봉에 바로 롱으로 반전</b>하도록 고쳤습니다(아래 설명).',
 		sections: [
 			{ title: '왜 이렇게 설계했나', paras: [
 				'목표는 V2처럼 상승 초반 롱 · 하락 초반 숏을 잡으면서 <b>달마다 고르게</b> 버는 것입니다. 1배에서 모든 달 +15% 이상은 연구한 어떤 조합으로도 나오지 않았지만(가장 나은 단일 전략도 최악의 달 +3.5%), 서로 다른 때 버는 전략을 섞으니 나쁜 달이 줄었습니다.',
 				'<b>9월 개선 · 다툼 구간</b>: V2 초반 칸의 9월 손실은 대부분 한 방향으로 길게 가는 구간(50시간 이동평균 위 · 아래가 120시간 동안 4번 미만 바뀐 때)의 24시간 돌파였습니다. 이미 많이 간 뒤라 돌파 직후 되돌림에 털렸습니다. 그래서 초반 칸은 <b>방향이 자주 바뀌는 다툼 구간에서만</b> 새로 들어갑니다(전체 시간의 약 77%). 9월 V2 +2% → +9%, ETF 2년 샤프 0.95 → 1.24로 좋아졌고, 보는 기간 72 ~ 240시간 · 기준 \'28 ~ 32시간에 1번\' 범위가 고르게 좋았습니다.',
 				'<b>AI전략1 두 칸</b>: AI1(슈퍼트렌드 · MACD)은 V2와 다른 때 법니다(하루 손익 상관 0.46, ETF 0.32). 9월에 AI1은 +37%였습니다. 투자 금액의 1/3을 AI1에 주니 하루 손익 흔들림이 V2의 0.7배로 줄었습니다. 다만 AI1 혼자서는 ETF 2년에서 약했으므로(샤프 0.40) V3의 장점은 주로 <b>고르게 만드는 효과</b>입니다.',
 				'<b>AI1 칸 추세 방향 (12-25 개선)</b>: AI1 두 칸은 원래 방향 조건이 없어 50시간 이동평균 아래에서 롱(위에서 숏)을 사는 일이 7개월에 75번 있었습니다(예: 12-22 10시 롱 → 3시간 뒤 손절, 그 뒤 크게 하락). 이런 \'애매한 구간\' 거래를 막으려고 두 칸 모두 <b>이동평균 방향으로만</b> 들어가고, 슈퍼트렌드 칸은 <b>24봉 박스</b>(고저폭이 ATR의 5배보다 작음)에서 쉬게 했습니다. 추세 반대 진입 75 → 0번, 손절 88 → 49번, 4봉 안 손실 청산 86 → 52건으로 줄었고, ETF 2년 수익 +98% → +107%(샤프 1.16 → 1.27)로 좋아졌습니다. 선물 7개월 수익은 +166% → +154%로 조금 줄었습니다. 하락 시작에 숏을 더 빨리 넣으려고 돌파 기준을 짧게(8 ~ 20봉) · 종가 기준 · 봉 안 돌파로 바꾸는 것도 시험했지만, 가짜 돌파가 늘어 낙폭이 커지고 ETF 성과가 나빠져 넣지 않았습니다(초반 칸 24봉 돌파 그대로).',
+				'<b>숏 청산 → 롱 반전 (12-29 개선)</b>: 숏을 닫는 조건(하락 합의가 25% 아래로 풀림 · 라인 합의 약화 · 가짜 돌파)은 대개 하락이 멈추고 반등이 시작될 때 나옵니다. 그런데 롱 진입 조건(합의 70% · 24봉 고점 돌파)을 다시 기다리면 반등 초반을 놓쳤습니다. 그래서 <b>숏을 닫는 봉에 같은 봉 종가로 바로 롱</b>에 들어갑니다. 반전 직후엔 합의가 0 근처라 일반 규칙(25% 미만 청산)이면 바로 닫히므로, 합의 칸 반전 롱은 합의가 25%에 닿을 때까지 <b>−50% 이하로 뒤집힐 때만</b> 닫고, 초반 칸 반전 롱은 확인을 <b>6봉</b> · 역행 보호를 <b>2 ATR</b>로 넉넉히 줍니다. 선물 7개월 +149% → +171%, ETF 2년(수수료 0.05%) +112% → +148%(투자 금액 대비 낙폭 −28.1% → −26.4%)로 좋아졌고, 선물 앞뒤 절반 · ETF 연도별(2024 · 2025 · 2026) · 슬리피지 5bp · 2배에서 모두 나아졌습니다. 롱 청산 때 숏으로 뒤집는 것(양방향)은 ETF에서 크게 나빠져(+112% → +73%) 넣지 않았습니다.',
 				'<b>8월은 그대로 +0%</b>입니다: 8월은 하루 단위로 오르내림이 뒤집힌 시장(24시간 수익 자기상관 −0.25, 24시간 돌파 뒤 평균 −1.1 ATR)이라 추세를 따르는 모든 칸이 벌기 어려웠습니다. 9월(돌파 뒤 평균 +2.75 ATR)과 달리 규칙으로 고칠 수 있는 문제가 아니었습니다.',
 			] },
 			{ title: '전략 규칙', items: [
@@ -5055,6 +5088,7 @@ const STRATEGY_GUIDES = {
 				'<b>① 합의 칸</b>: V2 합의 칸과 같습니다 — 50시간 이동평균 위면 롱만 · 아래면 숏만, MACD 4종 × 박스 4종 × 방향 전환 4종 = 64개 구성원 <b>합의 70% 이상이면 진입, 25% 아래로 약해지면 청산</b>.',
 				'<b>② 초반 칸</b>: V2 초반 칸 규칙(24봉 고점 · 저점 돌파 진입 · 3봉 안 라인 합의 50% 확인 · 확인 전 1 ATR 역행 청산 · 확인 뒤 라인 합의 25% 미만 청산 · 라인 합의 70% 진입 · 수익 3.5 ATR 뒤 EMA8 역돌파 빠른 청산)에 <b>다툼 구간 조건</b>을 더했습니다: 최근 120봉(이 봉 포함) 동안 종가가 50시간 이동평균 위 ↔ 아래로 바뀐 횟수가 <b>4번 이상일 때만 새로 진입</b>합니다(돌파 진입 · 라인 합의 70% 진입 모두). 청산 규칙은 그대로입니다.',
 				'<b>①② 공통</b>: 칸 금액(복리 ON이면 칸 자산) × 레버리지 전액 · 가격 손절 없음(봉 마감 판단만) · 봉 마감 시각이 뉴욕 금 17:00 ~ 월 04:00(미국장 휴장)이면 새 진입 없음.',
+				'<b>숏 청산 → 롱 반전 (①②, 12-29 개선)</b>: ① 합의 칸은 숏이 \'추세 약화 (합의 25% 미만)\'로 청산되고 같은 봉에 일반 진입이 없으면 그 봉 종가에 롱으로 반전합니다. 반전 롱은 다음 봉부터 합의가 25% 이상이 되기 전까지는 <b>합의 −50% 이하일 때만 청산</b>하고(−70% 이하면 \'반대 추세 전환\'으로 숏 진입 가능), 25%에 닿은 뒤로는 일반 규칙입니다. ② 초반 칸은 숏이 추세 약화(라인 합의 25% 미만) · 가짜 돌파 보호 청산 · 돌파 확인 실패로 청산되고 같은 봉에 일반 진입이 없으며 다툼 구간이면 롱으로 반전합니다. 반전 롱은 <b>6봉 안 라인 합의 50% 확인 · 확인 전 2 ATR 역행 청산</b>(일반 진입은 3봉 · 1 ATR), 그 밖은 일반 규칙입니다. 뉴욕 금 17시 ~ 월 04시 마감 봉에는 반전하지 않고, LONG OFF면 반전도 없습니다. 롱 청산은 숏으로 뒤집지 않습니다.',
 				'<b>③ 슈퍼트렌드 칸 · ④ MACD 칸</b>: AI전략1 두 슬리브 규칙에 진입 조건을 더했습니다(신호는 SOXLUSDT 선물 캔들). <b>진입 조건</b>: 종가가 50시간 이동평균(이 봉 포함) 위면 롱 신호만, 아래면 숏 신호만 받고, ③ 슈퍼트렌드 칸은 최근 24봉 고저폭이 ATR14의 5배보다 작으면(박스) 들어가지 않습니다. ③ 슈퍼트렌드(10, 3) 방향 전환 + EMA100 필터 · 손절 1 ATR ④ MACD(12, 26, 9) 교차 · 손절 2 ATR. 수량 = 손절에 걸리면 칸 금액의 1.5%를 잃는 크기(칸 자산 × 레버리지 이하), +1.5N에서 1/3 분할 익절 뒤 손절을 진입가 −0.3N(숏은 +0.3N)으로 올리고, 48봉이 지나면 종가에 청산합니다. 휴장 · 다툼 구간 규칙은 없습니다(청산 규칙은 AI전략1과 같음).',
 				'<b>이력</b>: 시작일 전 1년 봉까지 받아 지표를 계산합니다(실거래와 같은 값). 거래 · 자산은 시작일부터.',
 			] },
@@ -5066,8 +5100,9 @@ const STRATEGY_GUIDES = {
 				'<b>레버리지</b>: ①②는 레버리지만큼 포지션과 손익이 커지고, ③④도 수량에 레버리지를 곱하므로 손절 손실이 그 배수만큼 커집니다. 연구 권장은 1배입니다.',
 			] },
 			{ title: '검증 결과', items: [
-				'<b>SOXL ETF 정규장 1시간봉 2024-04 ~ 2026-05</b>(비용 한쪽 0.08%): +107% · 샤프 1.27 · 투자 금액 대비 최대 낙폭 −29% · 26달 중 19달 플러스 · 최악의 달 −17%. 같은 계산으로 V2는 샤프 0.89 · −55%, 개선 전 V3는 +98% · 샤프 1.16 · −31%였습니다.',
-				'복리 ON +403%(투자 금액 대비 −39%), 2배 · 복리 OFF +308%(투자 금액 대비 −30%), 3배 +463%(−45%), 수수료 0.1% +147%. 롱만 +43% · 숏만 +111%. 강제 청산 0건.',
+				'<b>숏 청산 → 롱 반전 (12-29)</b>: SOXL 선물 2026-05-29 ~ 12-29 1배 · 복리 OFF +149.2% → <b>+170.7%</b>(투자 금액 대비 낙폭 −15.0% → −16.9%, 311 → 366건, 최악의 하루 −11.3% → −8.7%). SOXL ETF 2024-04 ~ 2026-05(수수료 0.05%) +111.9% → <b>+148.4%</b>(−28.1% → −26.4%). 선물 2배 · 복리 OFF +299% → +342%(−30.0% → −33.7%), 복리 ON +375% → +566%(−40.9% → −54.0%). 롱만 · 숏만은 반전이 없어 그대로(롱만 +41% · 숏만 +108%). 강제 청산 0건.',
+				'<b>SOXL ETF 정규장 1시간봉 2024-04 ~ 2026-05</b>(비용 한쪽 0.08%, 반전 개선 전): +107% · 샤프 1.27 · 투자 금액 대비 최대 낙폭 −29% · 26달 중 19달 플러스 · 최악의 달 −17%. 같은 계산으로 V2는 샤프 0.89 · −55%, 개선 전 V3는 +98% · 샤프 1.16 · −31%였습니다.',
+				'반전 개선 전(선물 12-24까지): 복리 ON +403%(투자 금액 대비 −39%), 2배 · 복리 OFF +308%(투자 금액 대비 −30%), 3배 +463%(−45%), 수수료 0.1% +147%. 롱만 +43% · 숏만 +111%. 강제 청산 0건.',
 				'최근: 11-24 이후 +34%(V2 +30%), 그 사이 투자 금액 대비 낙폭 −7.5%(V2 −20%).',
 				'연구 엔진 · 이 앱 · 실거래 프로그램의 계산이 거래 단위까지 일치합니다(아래 \'봉 안 순서\' 경우 제외).',
 			] },
@@ -5076,9 +5111,10 @@ const STRATEGY_GUIDES = {
 				'<b>거래소 손절 주문이 없습니다</b>: 네 칸이 순포지션 하나를 나눠 쓰므로, 슈퍼트렌드 · MACD 칸의 손절 · 1/3 분할 익절은 프로그램이 2초마다 감시합니다(거래소 손절 주문 하나로 닫으면 손절이 없는 합의 · 초반 칸까지 닫히기 때문). 프로그램이 꺼져 있으면 아무 손절도 동작하지 않으니 PC를 켜 두세요.',
 				'<b>봉 안 순서</b>: 시뮬레이터는 1시간봉의 시가 · 고가 · 저가 · 종가만 알기 때문에, 슈퍼트렌드 · MACD 칸의 손절가와 목표가가 한 봉 안에 모두 닿으면 손절로 보고, 1/3 익절한 봉에서는 올린 손절을 다음 봉부터 봅니다. 실거래는 실제 가격 순서대로 처리하므로 이런 봉(연구 7개월에 몇 번)에서는 결과가 조금 다를 수 있습니다.',
 				'<b>최소 투자 금액</b>: 슈퍼트렌드 · MACD 칸은 칸 금액(1/6)의 1.5% 위험으로 수량을 정해 주문이 작습니다. 1/3 분할 익절까지 바이낸스 최소 주문(5 USDT)을 넘기려면 투자 금액 × 레버리지 약 <b>800 USDT 이상</b>을 권장합니다(못 미치면 실거래는 분할 익절을 건너뛰고 손절만 올려 시뮬레이터와 달라짐 · 약 350 USDT 미만이면 진입도 건너뜀).',
-				'<b>가격 손절 없음(①②)</b>: 합의 · 초반 칸은 봉 마감 판단만 하므로 한 시간 안의 급변을 그대로 받습니다(최악의 하루 −11.3%). 레버리지 1배를 권장합니다.',
+				'<b>가격 손절 없음(①②)</b>: 합의 · 초반 칸은 봉 마감 판단만 하므로 한 시간 안의 급변을 그대로 받습니다(최악의 하루 −8.7%, 반전 개선 전 −11.3%). 레버리지 1배를 권장합니다.',
+				'<b>반전 롱</b>: 숏을 닫는 봉에 바로 롱에 들어가므로 거래가 늘고(7개월 311 → 366건, 수수료 약 +1.8%p) 하락이 이어지면 반전 롱이 손실로 닫힙니다(합의 칸은 합의 −50%까지 버팀). 낙폭도 조금 커졌습니다(투자 금액 대비 −15.0% → −16.9%, 복리 ON −40.9% → −54.0%).',
 				'<b>8월 같은 시장</b>: 하루 단위로 오르내림이 뒤집히는 시장에서는 네 칸 모두 거의 벌지 못합니다(8월 +0%).',
-				'연구 기간이 선물 7개월 + ETF 2년으로 짧고, 다툼 구간 조건 · AI1 칸 진입 조건은 이 기간을 보고 고른 값입니다. 이후 시장 성격이 바뀌면 성과가 달라질 수 있습니다.',
+				'연구 기간이 선물 7개월 + ETF 2년으로 짧고, 다툼 구간 조건 · AI1 칸 진입 조건 · 반전 규칙(합의 −50% · 6봉 · 2 ATR)은 이 기간을 보고 고른 값입니다. 이후 시장 성격이 바뀌면 성과가 달라질 수 있습니다.',
 			] },
 		],
 	},
