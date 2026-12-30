@@ -17,7 +17,7 @@ const RECOMMENDED = {
 	ai3alt: { leverage: 1, compound: false, why: '5년 연구(2022~2026, 각 해 새로 시작 · 실제 펀딩비 포함 · 2026-12-27 개정 v36): 5종목 · 1배·복리 OFF 매년 +115 ~ +217% · 매년 MDD 투자 금액 대비 −12% 이내 (5년 연속 +849%, MDD 투자 금액 대비 −11.9% · 고점 대비 −8.1%) · 2배부터 강제청산 발생 · 2020~2021년을 넣은 7년은 MDD −17% · 1,000 USDT 이상 권장' },
 	ai1: { leverage: 1, compound: true, why: '연구 기준 1배 · 복리 ON' },
 	ai2: { leverage: 1, compound: false, why: '1배 · 복리 OFF 권장 (복리 ON은 MDD −48% · 2배부터 강제청산 위험)' },
-	ai2k: { leverage: 1, compound: false, why: '1배 · 복리 OFF 권장 (복리 ON은 MDD −42%)' },
+	ai2k: { leverage: 1, compound: false, why: 'F8 연구(2026-06-25 ~ 12-29, 수수료 0.05% · 실제 펀딩비): 1배·복리 OFF +702% · 투자 금액 대비 최대 낙폭 −41% · 두 칸이라 주말 등은 노출 2배 · 2배는 투자 금액 대비 −82% · 복리 ON은 MDD −35%' },
 	ai2v2: { leverage: 1, compound: false, why: '연구(2026-05-29 ~ 12-24 SOXL 선물, 수수료 0.05% · 실제 펀딩비): 1배·복리 OFF +196% · MDD 고점 대비 −13.5% (투자 금액 대비 −21.0%) · 하루 손익 흔들림 AI2의 절반 · 2배는 투자 금액 대비 MDD −42%' },
 	ai2v3: { leverage: 1, compound: false, why: '연구(2026-05-29 ~ 12-29 SOXL 선물, 수수료 0.05% · 실제 펀딩비): 1배·복리 OFF +171% · MDD 고점 대비 −12.3% (투자 금액 대비 −16.9%) · 6 ~ 12월 7달 중 6달 +15% 이상 · 하루 손익 흔들림 V2의 0.7배 · AI1 칸은 추세 방향으로만 진입 · 숏 청산 때 바로 롱 반전(12-29) · 투자 금액 × 레버리지 800 USDT 이상 권장 (AI1 칸 1/3 분할 익절 최소 주문)' },
 	ai2b: { leverage: 1, compound: true, why: '7년 연구: 1배·복리 ON +504% (MDD −18.6%) · 투자 금액 × 레버리지 2,000 USDT 이상 권장' },
@@ -1205,17 +1205,73 @@ function ai2kSegment(time, ny, p = AI2K_PARAMS) { // time 에 시작하는 봉: 
 	if (k.weekday < 5 && k.hour >= p.krStart && k.hour < p.krEnd) return 'kr';
 	return !ny.weekend && ny.hour >= p.usStart && ny.hour < p.usEnd ? 'us' : 'off';
 }
-function ai2kSignals(rows, p = AI2K_PARAMS) {
+// F8 (2026-12-30 반영 · 연구 _research/koruimp): 지금 규칙(desired)에 조각 7개를 더하고 KORUUSDT 하나를 두 칸이 나눠 씀
+//   칸1 '기본' (투자 금액 × 레버리지): 방향 = 아래 x 의 부호 · 칸2 '추가' (투자 금액 × 레버리지): x 가 ±2 일 때만 같은 방향 (자산은 두 칸 공용)
+//   결정 시각 T = 봉 마감 (KST 고정 UTC+9). 계산 순서 (실거래 strategies.ai2k_signals · 연구 indep17.weights17 과 같음):
+//   ① x = 지금 규칙 ② 주말 2배: 토 08:00 ≤ T < 월 08:00 → +2 ③ 월요일 11:00 ≤ T < 14:00 한국장 → +1
+//   ④ 숏 펀딩 보호: x < 0 이고 lf ≤ −0.1%/시간 → 0 (lf = 봉 시작 시각까지(같은 시각 포함) 정산된 마지막 펀딩 ÷ 그 정산과 바로 앞 정산의 간격(시간))
+//   ⑤ R15: 평일 T = 15:00, 그날 08:00 → 15:00 종가 변화가 지난 평일 20번의 하위 20% (선형 분위) 이하 → 15~16시 +2
+//      R16: R15 가 발동한 날, 16:00 ≤ T < 미국장 시작 (평일 장외) 동안 +1 → 0
+//   ⑥ R08: 화~금 T = 08:00, 전 평일 15:00 → 07:00 종가 변화가 지난 화~금 20번의 상위 20% 이상 → 08~09시 −2 (x 가 −1 일 때만)
+//      R08E: R08 이 발동한 날, 15:00 ≤ T < 미국장 시작 (평일 장외) 동안 +1 → 0 (같은 날 R15 면 15~16시는 +2 가 먼저)
+//   ⑦ 롱 펀딩 보호: x > 0 이고 lf ≥ +0.1%/시간 → 0
+//   종가는 분할 보정값 · 기록은 시각으로 찾음 (그 봉이 없으면 그날은 기록도 신호도 없음)
+//   펀딩 보호는 '펀딩비' 설정(실제 · 고정 · 끔)과 따로 늘 실제 정산 기록으로 계산 (fetchAi2kFunding)
+const AI2K_F8 = { n: 20, q15: .2, q08: .8, fund: .001, monFrom: 11, monTo: 14 };
+const AI2K_SLEEVES = [{ name: '기본', weight: 1 }, { name: '추가', weight: 1 }]; // 칸 비중 = 투자 금액 × 1 (합 2 — V2 의 반반과 다름)
+function ai2kQlin(v, q) { // 선형 보간 분위 (numpy 'linear') — strategies.ai2k_qlin 과 같은 식
+	const s = [...v].sort((a, b) => a - b), pos = (s.length - 1) * q, lo = Math.floor(pos), hi = Math.min(lo + 1, s.length - 1);
+	return s[lo] + (s[hi] - s[lo]) * (pos - lo);
+}
+function ai2kFundingEvents(list) { // 정산 기록 → 시각(분 반올림) 순 [{time, rate}] · 같은 시각은 하나 (strategies.ai2k_funding_events 와 같음)
+	const m = new Map();
+	for (const e of list || []) m.set(Math.floor(e.time / 60000 + .5) * 60000, e.rate);
+	return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([time, rate]) => ({ time, rate }));
+}
+function ai2kSignals(rows, p = AI2K_PARAMS, fund = [], pre = false) {
 	rows = adjustSplits(rows);
-	const closes = [], out = [];
+	const F = AI2K_F8, closes = [], out = [], at = new Map(), h15 = [], h08 = [];
+	let r16 = false, e08 = null, j = -1;
 	for (let i = 0; i < rows.length; i++) {
 		const row = rows[i], now = nyClock(row.time), next = nyClock(row.time + HOUR);
 		if (now.date !== next.date) closes.push(row.close); // 뉴욕 날짜의 마지막 봉 → 일봉 종가
 		const k = closes.length;
 		let vote = 0;
 		for (const days of p.mom) if (k - days >= 0) vote += row.close > closes[k - days] ? 1 : -1;
-		const trend = Math.sign(vote), seg = ai2kSegment(row.time + HOUR, next, p);
-		out.push({ trend, seg, segNow: ai2kSegment(row.time, now, p), desired: seg === 'kr' ? -1 : seg === 'us' ? trend : 1 });
+		const trend = Math.sign(vote), seg = ai2kSegment(row.time + HOUR, next, p), desired = seg === 'kr' ? -1 : seg === 'us' ? trend : 1;
+		// ---- F8
+		const T = row.time + HOUR, c = row.close, { hour: hh, weekday: wd } = kstClock(T);
+		at.set(T, c);
+		while (j + 1 < fund.length && fund[j + 1].time <= row.time) j++;
+		let lf = 0;
+		if (j >= 1) lf = fund[j].rate / Math.max(1, Math.floor((fund[j].time - fund[j - 1].time) / HOUR + .5));
+		let x = desired;
+		const tags = [], info = {};
+		if ((wd === 5 && hh >= 8) || wd === 6 || (wd === 0 && hh < 8)) { x = 2; tags.push('wkd'); }
+		if (wd === 0 && hh >= F.monFrom && hh < F.monTo && seg === 'kr') { x = 1; tags.push('mon'); }
+		if (x < 0 && lf <= -F.fund) { x = 0; tags.push('fs'); }
+		if (wd < 5 && hh === 15) {
+			const ck = at.get(T - 7 * HOUR);
+			if (ck !== undefined && !(pre && i === rows.length - 1)) {
+				const r = c / ck - 1, q = h15.length >= F.n ? ai2kQlin(h15.slice(-F.n), F.q15) : null, hit = q !== null && r <= q;
+				h15.push(r); info.r15 = r; info.q15 = q;
+				if (hit && x === 1 && seg === 'off') { x = 2; tags.push('r15'); }
+				r16 = hit;
+			}
+		} else if (seg !== 'off' || wd >= 5) r16 = false;
+		else if (r16 && x === 1) { x = 0; tags.push('r16'); }
+		if (wd >= 1 && wd <= 4 && hh === 8 && seg === 'kr') {
+			const ck = at.get(T - 17 * HOUR), c7 = at.get(T - HOUR);
+			if (ck !== undefined && c7 !== undefined) {
+				const r = c7 / ck - 1, q = h08.length >= F.n ? ai2kQlin(h08.slice(-F.n), F.q08) : null, hit = q !== null && r >= q;
+				h08.push(r); info.r08 = r; info.q08 = q;
+				if (hit && x === -1) { x = -2; tags.push('r08'); }
+				if (hit) { e08 = Math.floor((T + 9 * HOUR) / DAY); if (!tags.includes('r08')) tags.push('r08day'); }
+			}
+		}
+		if (e08 !== null && Math.floor((T + 9 * HOUR) / DAY) === e08 && wd < 5 && hh >= 15 && seg === 'off' && x === 1) { x = 0; tags.push('r08e'); }
+		if (x > 0 && lf >= F.fund) { x = 0; tags.push('fl'); }
+		out.push({ trend, seg, segNow: ai2kSegment(row.time, now, p), desired, x, lf, tags, ...info });
 	}
 	return out;
 }
@@ -1223,17 +1279,66 @@ function ai2kReason(s) {
 	if (s.seg !== s.segNow) return s.seg === 'kr' ? '한국장 시작 전환' : s.seg === 'us' ? '미국장 시작 전환' : s.segNow === 'kr' ? '한국장 종료 전환' : '미국장 마감 전환';
 	return '추세 전환';
 }
-function runAIStrategy2K(rows, commissionRate, compound, directions, startIndex = 0, p = AI2K_PARAMS) {
-	const signals = ai2kSignals(rows, p), trader = createTrader(compound, commissionRate); // 추세는 받은 봉 전체(시작일 전 이력 포함)로 계산
+function ai2kTargets(s, directions) { // F8 칸별 목표 [칸1, 칸2] (방향 OFF 면 두 칸 모두 0) — strategies.ai2k_targets
+	let x = s.x;
+	if ((x > 0 && !directions.long) || (x < 0 && !directions.short)) x = 0;
+	const t1 = Math.sign(x);
+	return [t1, x - t1];
+}
+function ai2kF8Reason(s, sleeve, barTime) { // F8 칸 청산 이름 — strategies.ai2k_f8_reason
+	const { hour: hh, weekday: wd } = kstClock(barTime + HOUR), tags = s.tags;
+	if (tags.includes('fs') || tags.includes('fl')) return '펀딩 보호 쉼';
+	if (sleeve === '추가') return wd === 0 && hh === 8 ? '주말 2배 끝' : hh === 16 ? 'R15 2배 끝' : hh === 9 ? 'R08 숏 2배 끝' : '추가 칸 정리';
+	if (s.seg !== s.segNow) return ai2kReason(s); // 시간대가 바뀌는 청산은 시간대 이름 (R08 날 15:00 숏 청산도 '한국장 종료 전환')
+	if (tags.includes('r16')) return 'R15 날 저녁 쉼';
+	if (tags.includes('r08e')) return 'R08 날 저녁 쉼';
+	if (tags.includes('mon')) return '월요일 11시 롱 전환';
+	if (wd === 0 && hh === 14 && s.seg === 'kr') return '월요일 14시 숏 복귀';
+	return ai2kReason(s);
+}
+// 두 칸 (각 투자 금액 × 레버리지 · 자산 공용): 봉마다 칸1 → 칸2 펀딩 · 강제 청산 확인 → 목표와 다른 칸을 칸1 → 칸2 순서로 청산 → 진입
+// (실거래 engine.process_ai2k · 비교 compare.sim_ai2k 와 같은 순서. 진입 수량 = min(기준 금액, 자산) × 레버리지 ÷ 종가, 기준 금액 = 투자 금액 · 복리 ON 이면 자산)
+function runAIStrategy2K(rows, commissionRate, compound, directions, startIndex = 0, p = AI2K_PARAMS, fund = []) {
+	const signals = ai2kSignals(rows, p, fund); // 추세 · R15 · R08 기록은 받은 봉 전체(시작일 전 이력 포함)로 계산
+	const sl = AI2K_SLEEVES.map(s => ({ ...s, side: 0, qty: 0, entry: 0, entryFee: 0, entryTime: 0, positionFunding: 0, trades: 0, pnl: 0 }));
+	const equityCurve = [], trades = [];
+	let equity = INITIAL_EQUITY, fundingTotal = 0, lastTime = null;
+	const closeSl = (x, row, price, reason) => {
+		const fee = x.qty * price * commissionRate, gross = x.side * (price - x.entry) * x.qty, pnl = gross - fee - x.entryFee - x.positionFunding;
+		equity += gross - fee;
+		trades.push({ entryTime: x.entryTime, exitTime: row.time, side: x.side === 1 ? '롱' : '숏', entry: x.entry, exit: price, qty: x.qty,
+			reason: `[${x.name}] ${reason}`, pnl, funding: x.positionFunding, sleeve: x.name });
+		x.trades++; x.pnl += pnl;
+		x.side = 0; x.qty = 0; x.entry = 0; x.entryFee = 0; x.positionFunding = 0;
+	};
 	for (let i = startIndex; i < rows.length; i++) {
-		const row = rows[i], s = signals[i]; trader.mark(row);
-		let want = s.desired;
-		if ((want === 1 && !directions.long) || (want === -1 && !directions.short)) want = 0;
-		if (want === trader.side) continue;
-		if (trader.side) trader.close(row, row.close, ai2kReason(s));
-		if (want && trader.equity > 0 && trader.open(row, want, row.close, AI2_SIZE_PCT)) trader.stop = 0; // 전액 노출, 가격 손절 없음
+		const row = rows[i], s = signals[i], previousTime = lastTime, held = sl.map(x => x.side);
+		lastTime = row.time;
+		for (const x of sl) {
+			if (!x.side) continue;
+			const payment = fundingPayment(x.side, x.qty, row.open, previousTime, row.time);
+			equity -= payment; x.positionFunding += payment; fundingTotal += payment;
+			const fill = liquidationFill(row, x.side, x.entry, x.qty, equity, 0);
+			if (fill != null) { closeSl(x, row, fill, '강제 청산'); equity = Math.max(0, equity); }
+		}
+		equityCurve.push({ time: row.time, equity: equity + sl.reduce((u, x) => u + (x.side ? x.side * (row.close - x.entry) * x.qty : 0), 0) });
+		const want = ai2kTargets(s, directions);
+		sl.forEach((x, k) => {
+			if (held[k] && !x.side) want[k] = null; // 강제 청산된 봉: 그 칸은 다시 진입하지 않음
+			else if (x.side && x.side !== want[k]) closeSl(x, row, row.close, ai2kF8Reason(s, x.name, row.time));
+		});
+		sl.forEach((x, k) => {
+			if (!want[k] || x.side || !(equity > 0)) return;
+			const base = compound ? Math.max(0, equity) : INITIAL_EQUITY * x.weight;
+			const size = Math.min(base * AI2_SIZE_PCT / 100 / row.close * LEVERAGE, Math.max(0, equity) * LEVERAGE / row.close); // 칸 = 투자 금액 × 레버리지 전액
+			if (!(size > 0) || !isFinite(size)) return;
+			x.side = want[k]; x.qty = size; x.entry = row.close; x.entryTime = row.time; x.entryFee = size * row.close * commissionRate; equity -= x.entryFee;
+		});
 	}
-	return trader.finish(rows);
+	const last = rows[rows.length - 1];
+	for (const x of sl) if (x.side) closeSl(x, last, last.close, '기간 종료');
+	return { initial: INITIAL_EQUITY, finalEquity: equity, equityCurve, trades, fundingTotal, signals,
+		sleeves: sl.map(x => ({ name: x.name, weight: x.weight, trades: x.trades, pnl: x.pnl })) };
 }
 
 // ---- AI전략2 V2 (SOXL_변곡점 2칸): 투자 금액을 반씩 쓰는 두 칸이 SOXLUSDT 하나를 나눠 씀 (1시간봉 마감 판단 · 가격 손절 없음)
@@ -3549,12 +3654,20 @@ async function runBacktest() {
 			validationText=`${symbol!==AI2_SYMBOL?`⚠ ${AI2_SYMBOL}(SOXL) 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 미국 정규장 시간에 움직이는 미국 주식·ETF 기초 종목이 아니면 의미가 없습니다. `:''}AI전략2 (SOXLB_뉴욕세션스위칭) · 뉴욕 시간 기준 일봉으로 국면 판단: 단기 = 현재가 vs 3·4·5·7일 전 종가 다수결, 장기 = 일봉 EMA30 (실거래와 같이 시작일 전 1년치 봉까지 써서 계산, 거래는 시작일부터). 단기·장기 모두 상승 → 계속 롱 / 단기 상승 → 미국 정규장(평일 09:00~16:00 ET)만 롱 / 단기 하락 → 정규장 숏 + 장외 시간 롱. 진입 시 투자 금액 × 레버리지 전액, 가격 손절 없음. 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2 ${formatPct(ai.total)} / 승률 ${formatPct(ai.winRate)} / MDD ${formatPct(ai.mdd)} / ${ai.trades}건 (롱 ${longs.length}건 ${signedUsd(sum(longs))} · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))}). 정규장 시작·마감 시각의 봉 마감 직후 바로 주문해야 성과가 납니다.`;
 		}
 		else if(strategy==='ai2k'){
-			result=runAIStrategy2K(loaded,commission,compound,directions,startIndex);
+			// F8 펀딩 보호: '펀딩비' 설정(실제 · 고정 · 끔)과 따로 늘 실제 정산 기록으로 계산 (준비 구간 3일 전부터 · 실거래 engine._ai2k_funding 과 같은 자료)
+			setStatus('펀딩 보호용 실제 펀딩 기록 수집 중');
+			let fev=null;try{fev=await fetchFundingRates(symbol,new Date(loaded[0].time-3*DAY),new Date(lastTime+HOUR));}catch{fev=null;}
+			const fund=ai2kFundingEvents(fev);
+			result=runAIStrategy2K(loaded,commission,compound,directions,startIndex,AI2K_PARAMS,fund);
 			const ai=runStats(result),hold=(rows[rows.length-1].close/rows[0].close-1)*100;
 			const longs=result.trades.filter(trade=>trade.side==='롱'),shorts=result.trades.filter(trade=>trade.side==='숏');
 			const sum=list=>list.reduce((total,trade)=>total+trade.pnl,0),signedUsd=v=>`${v>=0?'+':'-'}$${fmtUsd(Math.abs(v))}`;
 			const src=loaded.source==='futures'?`${symbol}은 현물이 없어 선물 캔들로 계산했습니다${loaded.splits?.length?` (액면분할 보정: ${loaded.splits.map(x=>`${new Date(x.time).toISOString().slice(0,10)} ${x.ratio}`).join(', ')})`:''}. `:'';
-			validationText=`${symbol!==AI2K_SYMBOL?`⚠ ${AI2K_SYMBOL}(KORU) 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 한국 증시 시간에 움직이는 한국 주식·ETF 기초 종목이 아니면 의미가 없습니다. `:''}${src}AI전략2 (KORU_서울세션스위칭) · 평일 한국장(08:00~15:00 KST) 숏 / 미국 정규장(평일 09:00~16:00 ET)은 추세 방향(현재가 vs 4·5·6·7일 전 뉴욕 일봉 종가 다수결, 동률이면 무포지션 · 실거래와 같이 시작일 전 봉까지 써서 계산) / 그 외 시간 롱. 진입 시 투자 금액 × 레버리지 전액, 가격 손절 없음. 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2(KORU) ${formatPct(ai.total)} / 승률 ${formatPct(ai.winRate)} / MDD ${formatPct(ai.mdd)} / ${ai.trades}건 (롱 ${longs.length}건 ${signedUsd(sum(longs))} · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))}).`;
+			const sg=result.signals.slice(startIndex),cnt=tag=>sg.filter(x=>x.tags.includes(tag)).length;
+			const wkd=sg.filter((x,k)=>x.tags.includes('wkd')&&!(sg[k-1]&&sg[k-1].tags.includes('wkd'))).length;
+			const sleeveText=result.sleeves.map(x=>`칸${x.name==='기본'?'1':'2'}(${x.name}) ${x.trades}건 ${signedUsd(x.pnl)}`).join(' · ');
+			const fundText=fund.length?`펀딩 보호는 실제 정산 기록 ${fund.length}회로 계산(펀딩비 설정과 따로).`:'⚠ 펀딩 보호 계산 불가 — 실제 펀딩 기록을 받지 못해 펀딩 보호 없이 계산했습니다(실거래와 다를 수 있음).';
+			validationText=`${symbol!==AI2K_SYMBOL?`⚠ ${AI2K_SYMBOL}(KORU) 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 한국 증시 시간에 움직이는 한국 주식·ETF 기초 종목이 아니면 의미가 없습니다. `:''}${src}AI전략2 (KORU_서울세션스위칭 · F8 2026-12-30) · 기본 방향: 평일 한국장(08:00~15:00 KST) 숏 / 미국 정규장(평일 09:00~16:00 ET) 추세 방향(현재가 vs 4·5·6·7일 전 뉴욕 일봉 종가 다수결, 동률이면 무포지션) / 그 외 시간 롱. F8 조각: 주말(토 08시~월 08시) 롱 2배 · 월요일 11~14시 롱 · R15(평일 08→15시 하락이 지난 평일 20번의 하위 20%면 15~16시 롱 2배, 그날 16시~미국장 시작 전은 쉼) · R08(화~금 전날 15시→07시 상승이 지난 20번의 상위 20%면 08~09시 숏 2배, 그날 15시~미국장 시작 전은 쉼) · 펀딩 보호(내는 쪽 펀딩이 시간당 0.1% 이상이면 쉼). 칸1(기본) · 칸2(추가)가 각각 투자 금액 × 레버리지로 진입(최대 노출 2배, 자산 공용), 가격 손절 없음 · 실거래와 같이 시작일 전 봉까지 써서 계산. 이 기간 주말 ${wkd}번 · R15 ${cnt('r15')}번 · R08 ${cnt('r08')}번 · 저녁 쉼 ${cnt('r16')+cnt('r08e')}봉 · 펀딩 보호 ${cnt('fs')+cnt('fl')}봉. ${fundText} 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2(KORU) ${formatPct(ai.total)} / 승률 ${formatPct(ai.winRate)} / MDD ${formatPct(ai.mdd)} / ${ai.trades}건 (${sleeveText} · 롱 ${longs.length}건 ${signedUsd(sum(longs))} · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))}).`;
 		}
 		else if(strategy==='ai2v2'){
 			result=runAIStrategy2V2(loaded,commission,compound,directions,startIndex);
@@ -4981,46 +5094,52 @@ const STRATEGY_GUIDES = {
 	},
 	ai2k: {
 		title: 'AI전략2 (KORU_서울세션스위칭)',
-		tagline: 'KORUUSDT 1시간봉 전용 · 한국장 숏 · 장외 시간 롱 · 미국장 추세 · 투자 금액 전액 진입 · 복리 OFF 권장',
-		tags: ['단일 종목', 'KORUUSDT', '1시간봉 전용', '롱·숏', '전액 노출', '서울·뉴욕 시간'],
-		stats: [['수익률 (1배·OFF)', '+499%', 'positive'], ['MDD (자산 고점 대비)', '-13.4%', 'negative'], ['투자 금액 대비 최대 낙폭', '-50.8%', 'negative'], ['승률', '59%'], ['거래 수', '440건'], ['복리 ON', '+6,942% / -42.4%']],
-		lead: 'KORUUSDT 선물 1시간봉(2026-06-22 ~ 2026-12-18) 기준 1배·복리 OFF <b>+499%, MDD −13.4%, 승률 59%, 440건</b>이고 <b>7개월 모두 월간 수익</b>이었습니다. 단 MDD −13.4%는 수익이 +400% 넘게 쌓인 뒤 자산 고점 대비 값이라 작게 보입니다. <b>투자 금액 대비로는 최대 −50.8%</b>(2026-11-24 → 12-03, 최악의 3일 −40%)까지 줄었던 적이 있습니다. 복리 ON은 +6,942%지만 MDD −42.4%로 낙폭이 커서, <b>기본 설정을 복리 OFF</b>로 바꿨습니다(수익 곡선 직선도 R² 0.78 → 0.94).',
+		tagline: 'KORUUSDT 1시간봉 전용 · 한국장 숏 · 장외 시간 롱 · 미국장 추세 + F8(주말 2배 · R15 · R08 · 펀딩 보호) · 두 칸 · 복리 OFF 권장',
+		tags: ['단일 종목', 'KORUUSDT', '1시간봉 전용', '롱·숏', '두 칸 (최대 2배 노출)', '서울·뉴욕 시간'],
+		stats: [['수익률 (1배·OFF)', '+702%', 'positive'], ['MDD (자산 고점 대비)', '-17.1%', 'negative'], ['투자 금액 대비 최대 낙폭', '-41.1%', 'negative'], ['승률', '62%'], ['거래 수', '585건'], ['복리 ON', '+50,162% / -35.3%']],
+		lead: 'KORUUSDT 선물 1시간봉(2026-06-25 ~ 12-29, 수수료 0.05% · 실제 펀딩비) 기준 1배·복리 OFF <b>+702%</b>(F8 개선 전 규칙 +474%), 자산 고점 대비 MDD −17.1%, 승률 62%, 585건이고 <b>7개월 모두 월간 수익</b>이었습니다(매달 개선 전보다 높음). <b>투자 금액 대비로는 최대 −41%</b>(하루 마감 기준 −33%, 개선 전 −39%)까지 줄었던 적이 있습니다. 두 칸을 써서 주말 등에는 노출이 투자 금액 × 레버리지의 2배가 되므로 <b>1배 · 복리 OFF</b>를 권장합니다.',
 		sections: [
 			{ title: '왜 이렇게 설계했나', paras: [
 				'KORU는 한국 증시(MSCI Korea)의 3배 레버리지 ETF입니다. 바이낸스 KORU 선물은 24시간 거래되므로, 미국 ETF가 닫혀 있는 <b>한국 정규장 시간에 실시간으로 한국 증시를 따라</b> 움직입니다.',
 				'시간대별로 나눠 보니 구조가 뚜렷했습니다. 바이낸스 KORU의 하락(−88%)은 거의 전부 <b>평일 한국장 시간(08:00~15:00 KST)</b>에 일어났고, 한국장이 끝난 뒤의 <b>장외 시간은 오히려 올랐습니다</b>. 한국 증시에서 오래 알려진 “장중 약세 · 밤사이 강세” 현상(KOSPI 3년: 밤사이 수익이 매년 플러스, 장중은 2024·2026년 크게 마이너스)과 같은 모양입니다.',
 				'KORU 선물은 2026-06 상장이라 기간이 짧습니다. 그래서 2026-03부터 거래된 <b>EWY 선물(KORU의 기초 ETF, 1배)을 3배로 늘린 합성 KORU</b>(실제 KORU와 시간별 상관 0.986)로 상승장이 포함된 10개월을 따로 검증했습니다. 합성 데이터에서도 한국장은 10개월 중 8개월 하락, 장외 시간은 8개월 상승이었습니다.',
+				'<b>F8 개선 (2026-12-30)</b>: 같은 시간대 구조 위에 반복되는 움직임 7개를 더했습니다. 장외 롱이 가장 꾸준한 <b>주말은 2배</b>로 늘리고, 그날 한국장 낙폭이 유난히 크면 <b>마감 뒤 1시간 반등을 2배</b>로 받으며(R15), 밤사이 유난히 오른 날 아침에는 <b>한국장 숏을 2배</b>로 겁니다(R08). 반대로 R15 · R08 날 저녁, 월요일 11~14시 숏, 펀딩비 부담이 큰 시간은 쉬거나 롱으로 바꿉니다.',
 			] },
 			{ title: '전략 규칙', items: [
-				'<b>한국장 (평일 08:00~15:00 KST 봉)</b>: <b>숏</b>. 08:00 봉은 개장 전 동시호가, 15:00 봉은 마감 동시호가(15:30) 반등 구간이라 15:00에 숏을 정리합니다.',
-				'<b>미국 정규장 (평일 09:00~16:00 ET 봉, 서머타임 자동)</b>: <b>추세 방향</b>. 현재가를 4·5·6·7일 전 뉴욕 일봉 종가와 비교해 다수결로 상승이면 롱, 하락이면 숏(동률이면 무포지션).',
-				'<b>그 외 시간 (주말 포함)</b>: <b>롱</b>.',
-				'<b>체결</b>: 매 봉 마감 때 다음 봉의 포지션을 정하고, 바뀌면 시장가로 바꿉니다. 하루 3~4번(08:00·15:00 KST, 미국장 시작·마감) 전환합니다. 가격 손절은 없습니다.',
-				'<b>자금</b>: 진입할 때 투자 금액(복리 ON이면 현재 자산) × 레버리지 전액.',
-				'<b>데이터</b>: KORUUSDT는 현물이 없어 선물 캔들을 씁니다. 2026-07-15 20:1 액면분할처럼 가격 단위가 바뀐 구간은 자동으로 보정합니다.',
+				'<b>기본 방향</b>: 평일 한국장(08:00~15:00 KST 봉) <b>숏</b> · 미국 정규장(평일 09:00~16:00 ET 봉, 서머타임 자동) <b>추세 방향</b>(현재가를 4·5·6·7일 전 뉴욕 일봉 종가와 비교한 다수결, 동률이면 무포지션) · 그 외 시간 <b>롱</b>.',
+				'<b>두 칸</b>: 칸1(기본)은 아래 규칙으로 정한 방향으로 투자 금액 × 레버리지를 들고, 칸2(추가)는 2배 구간에만 <b>같은 방향</b>으로 투자 금액 × 레버리지를 더합니다. 두 칸은 반대로 움직이지 않습니다.',
+				'<b>주말 2배</b>: 토 08:00 ~ 월 08:00 KST 롱 2배.',
+				'<b>월요일 11:00~14:00 KST</b>: 한국장이어도 롱.',
+				'<b>R15</b>: 평일 15:00 마감에 그날 08:00 → 15:00 종가 변화가 지난 평일 20번 중 하위 20%(선형 분위) 이하이면 15~16시 롱 2배. 그날 16시 ~ 미국장 시작 전은 쉼(R16).',
+				'<b>R08</b>: 화~금 08:00 마감에 전 평일 15:00 → 07:00 종가 변화가 지난 화~금 20번 중 상위 20% 이상이면 08~09시 숏 2배. 그날 15시 ~ 미국장 시작 전은 쉼(같은 날 R15 가 발동하면 15~16시는 R15 롱 2배가 먼저).',
+				'<b>펀딩 보호</b>: 마지막으로 정산된 펀딩비 ÷ 그 정산 간격(시간)이 내는 쪽으로 시간당 0.1% 이상이면 그 방향은 쉼(숏: −0.1% 이하 · 롱: +0.1% 이상). 펀딩비 설정(실제 · 고정 · 끔)과 따로 늘 바이낸스 실제 정산 기록으로 계산합니다.',
+				'<b>체결</b>: 매 봉 마감 때 다음 봉의 칸별 포지션을 정하고, 바뀌면 시장가로 바꿉니다. 가격 손절은 없습니다. 실거래는 평일 08:00 · 15:00 전환을 봉 마감 약 10초 전에 미리 주문합니다(15:00 R15 추가분은 15:00 종가로 판단해 마감 뒤).',
+				'<b>데이터</b>: KORUUSDT는 현물이 없어 선물 캔들을 씁니다. 2026-07-15 20:1 액면분할처럼 가격 단위가 바뀐 구간은 자동으로 보정합니다(R15 · R08 기록도 보정한 종가).',
 			] },
 			{ title: '진입 금액 기준 (포지션 크기는 이렇게 정합니다)', items: [
-				'<b>한 줄 요약</b>: 늘 포지션을 들고 시간대에 따라 방향만 바꾸는 전략이라 <b>투자 금액 × 레버리지 전액</b>으로 진입합니다. 손절 주문이 없어 손절 거리로 크기를 줄이지 않습니다.',
-				'<b>계산</b>: 포지션 금액 = 기준 금액 × 레버리지, 기준 금액 = 투자 금액(복리 ON: 투자 금액 + 실현 손익). 복리 OFF라도 실현 손실이 있으면 (투자 금액 + 실현 손익) × 레버리지를 넘지 않고, 거래소 수량 단위로 내립니다.',
-				'<b>예시</b> (투자 금액 100 USDT · 1배 · 실현 손익 −4.12 USDT): (100 − 4.12) × 1 = 95.88 USDT → 수량 단위로 내려 약 95.4 USDT로 진입합니다.',
-				'<b>위험</b>: 전액이 늘 시장에 있으므로 손익과 낙폭은 레버리지 배수만큼 커집니다. 1배를 권장합니다.',
+				'<b>한 줄 요약</b>: 칸마다 <b>투자 금액 × 레버리지 전액</b>으로 진입합니다. 두 칸이 함께 들고 있으면(주말 · R15 · R08) 투자 금액 × 레버리지 × 2 입니다. 손절 주문이 없어 손절 거리로 크기를 줄이지 않습니다.',
+				'<b>계산</b>: 칸 포지션 금액 = min(기준 금액, 자산) × 레버리지, 기준 금액 = 투자 금액(복리 ON: 자산), 자산 = 투자 금액 + 실현 손익(두 칸 공용). 거래소 수량 단위로 내립니다.',
+				'<b>예시</b> (투자 금액 100 USDT · 1배 · 실현 손익 +20 USDT · 복리 OFF): 평일은 칸1만 100 USDT, 주말 · R15 · R08 구간은 칸2 100 USDT를 더해 200 USDT. 실현 손익이 −10 USDT면 칸마다 90 USDT.',
+				'<b>실거래</b>: 거래소 레버리지는 봇 레버리지 × 2로 걸어(교차 마진) 두 칸의 증거금을 감당합니다. 수량 · 손익 계산은 봇 레버리지 그대로입니다. 바이낸스 최소 주문(5 USDT)은 칸마다 적용됩니다.',
+				'<b>위험</b>: 늘 시장에 있고 2배 구간도 있으므로 손익과 낙폭은 레버리지 배수만큼 커집니다. 1배를 권장합니다.',
 			] },
 			{ title: '검증 결과', items: [
-				'한국장 시간 창(07~09시 시작 × 14~16시 종료, 9가지)과 추세 기간(2~10일 모멘텀·EMA·SMA, 12가지)을 바꾼 108개 조합의 중앙값이 실제 KORU·합성 KORU 앞/뒤 구간 모두 +130% 이상이었습니다. 최악의 경우도 한 구간(−12%)을 빼면 모두 수익이었습니다. 한 설정에만 맞춘 결과가 아닙니다.',
-				'합성 KORU(EWY 3배, 2026-03-16 ~ 12-14): 실제 KORU 상장 전 상승장 구간(03~06월)만 따로 +1,125%, 10개월 모두 월간 수익.',
-				'<b>1시간 늦게 체결해도 +809%</b>(복리 ON · 펀딩비 제외), 수수료 0.1%(2배) +4,450%, 0.2%(4배) +1,797%. 롱만 +416% / 숏만 +1,265%.',
-				'연구 엔진 · 이 앱 · 실거래 프로그램의 계산이 거래 단위까지 일치합니다.',
+				'<b>F8 (2026-12-30)</b>: 6개월(06-25 ~ 12-29) +702%(개선 전 +474%) · 하루 마감 기준 투자 금액 대비 MDD −32.6%(−39.2%) · 샤프 8.0(5.7). 합성 KORU 3~6월 +414%(+352%). 7개 달 모두, 60일 이상 어느 날 시작해도 개선 전보다 앞섰고, R15 · R08 기준(분위 · 일수)을 무작위로 120번 바꿔도 모두 개선 전보다 나았습니다. 수수료 0.08%에서도 +668%(개선 전 +446%).',
+				'<b>틀렸을 때의 손해</b>: R15 · R08 신호가 모두 우연이었다고 해도 주말 · 월요일 · 펀딩 보호 조각만의 성적(약 +585%) 수준입니다.',
+				'한국장 시간 창(07~09시 시작 × 14~16시 종료, 9가지)과 추세 기간(2~10일 모멘텀·EMA·SMA, 12가지)을 바꾼 108개 조합의 중앙값이 실제 KORU·합성 KORU 앞/뒤 구간 모두 +130% 이상이었습니다(F8 개선 전 기본 규칙).',
+				'연구 코드 · 따로 짠 재구현 · 이 앱 · 실거래 프로그램 · 비교 화면의 봉별 목표가 4,510봉 모두 같고, 이 앱과 실거래 비교 화면의 시뮬레이션은 거래 단위까지 같습니다.',
 			] },
 			{ title: '기본 설정 변경 (2026-12)', items: [
-				'<b>무엇을 바꿨나</b>: 진입 크기(전액)는 그대로이고, <b>기본 설정을 복리 OFF</b>로 바꿨습니다. 아래처럼 추세 비교 일수도 다시 최적화했습니다.',
-				'<b>복리 ON / OFF (같은 기간 · 1배)</b>: ON +6,942% / MDD −42.4% · <b>OFF +499% / MDD −13.4%</b>(자산 고점 대비 · 투자 금액 대비 최대 −50.8% · 월별 +5 ~ +94%, 7개월 모두 플러스).',
-				'<b>추세 비교 일수 3·4·5·6일 → 4·5·6·7일 (2026-12 재최적화)</b>: 378개 조합 재점검 결과, 실제 KORU는 수익 그대로(+500% → +499%) MDD −14.7% → −13.4%, 합성 KORU 2026년 3~4월 급락 구간 MDD −44.9% → −33.2%(복리 OFF)로 줄었습니다. 3일 전 종가를 빼는 조합(4·5·6, 5·6·7, 4·5·7일 등)이 모두 같은 개선을 보여 한 설정에만 맞춘 결과가 아닙니다.',
-				'포지션 손절, 시간대별 변동성 맞춤 비중, 낙폭 브레이크도 시험했지만 수익만 줄고 곡선이 더 고르지 않아 넣지 않았습니다.',
+				'<b>복리 OFF 기본</b>: 진입 크기(전액)는 그대로이고 기본 설정을 복리 OFF로 바꿨습니다. F8 1배 기준 복리 ON +50,162% / 자산 고점 대비 MDD −35.3% · <b>OFF +702% / −17.1%</b>.',
+				'<b>추세 비교 일수 3·4·5·6일 → 4·5·6·7일 (2026-12 재최적화)</b>: 378개 조합 재점검 결과 실제 KORU 수익은 그대로, 합성 KORU 2026년 3~4월 급락 구간 MDD −44.9% → −33.2%(복리 OFF)로 줄었습니다.',
+				'포지션 손절, 시간대별 변동성 맞춤 비중, 낙폭 브레이크, 숏 청산 → 롱 반전(SOXL V3 개선)도 시험했지만 나아지지 않아 넣지 않았습니다.',
 			] },
 			{ title: '결과를 볼 때 감안할 점', warn: true, items: [
-				'<b>낙폭</b>: MDD(자산 고점 대비)는 1배·복리 OFF −13.4%, 복리 ON −42%, 2배 −70%, 3배 −86%였습니다(강제청산은 없었지만 위험). 복리 OFF의 −13.4%는 수익이 쌓인 뒤의 낙폭이라 작게 보이며, <b>투자 금액 대비로는 최대 −50.8%</b>(2026-11-24 → 12-03), 3일 동안 최대 −40.4%였습니다. 며칠 만에 투자 금액의 수십 %가 줄 수 있으니 잃어도 되는 금액으로 운용하세요. <b>1배 · 복리 OFF를 권장</b>합니다.',
-				'<b>한국장 약세가 계속된다는 가정</b>에 기대는 전략입니다. 2025년처럼 한국 증시 장중 수익이 0에 가까운 해에는 한국장 숏의 몫이 줄고 장외 롱이 주 수익원이 됩니다.',
-				'한국·미국 휴장일도 평일과 같이 처리합니다. 바이낸스 데이터는 약 6개월(합성 포함 9개월)뿐이라 이후 시장 성격이 바뀌면 성과가 달라질 수 있습니다.',
+				'<b>낙폭</b>: 1배 · 복리 OFF 투자 금액 대비 최대 −41%(시간 기준), 2배는 −82%. <b>주말 2배는 주말 악재도 2배</b>입니다(장기 최악의 주말 갭 기준 약 −35%). 며칠 만에 투자 금액의 수십 %가 줄 수 있으니 잃어도 되는 금액으로 운용하세요. <b>1배 · 복리 OFF를 권장</b>합니다.',
+				'<b>새 조각은 짧은 기간의 흐름</b>입니다: 주말 2배를 빼면 R15 · R08 · 펀딩 보호는 2026-08쯤부터 보인 흐름이라 시장 성격이 바뀌면 효과가 줄 수 있습니다.',
+				'<b>정시 체결이 핵심</b>: 모든 전환이 늘 1시간 늦으면 6개월 +702% → +426%로 크게 줄어듭니다. PC를 켜 두세요.',
+				'<b>한국장 약세가 계속된다는 가정</b>에 기대는 전략입니다. 한국 증시 장중 수익이 0에 가까운 해에는 한국장 숏의 몫이 줄고 장외 롱이 주 수익원이 됩니다.',
+				'한국·미국 휴장일도 평일과 같이 처리합니다. 한국거래소가 장전 시장(07~08시)을 2027년 말에 열 계획이라, 시행되면 08:00 · R08 기준을 다시 연구해야 합니다.',
 				'<b>KORU 전용</b>입니다. 한국 증시 시간에 움직이는 한국 주식·ETF 기초 종목이 아니면 의미가 없습니다(다른 종목이면 경고 표시).',
 			] },
 		],
