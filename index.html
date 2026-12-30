@@ -16,7 +16,7 @@
 		<section class="controls">
 			<label id="symbolField">종목(심볼)<input id="symbol" value="SOXLBUSDT" placeholder="예: BTCUSDT 또는 BTC/USDT" spellcheck="false" /></label>
 			<label id="altSlotsField" hidden title="알트코인 급등락 전략이 한 번에 들고 있을 최대 종목 수. 종목당 증거금 = 투자 금액(복리 ON이면 평가 자산) ÷ 이 숫자">최대 동시 보유 종목 수<select id="altSlots"></select></label>
-			<label id="ai3LevModeField" hidden title="AI3 레버리지 방식. 모든 종목 같은 배수: 입력한 레버리지를 모든 포지션에 씀(기존). 종목별: 포지션마다 손절 거리로 레버리지를 정함(1 ~ 입력 레버리지, 최대 10배) — 포지션 크기는 1배와 같고 증거금만 줄어 같은 거래를 더 적은 투자 금액으로 할 수 있음">AI3 레버리지 방식<select id="ai3LevMode"><option value="all" selected>모든 종목 같은 배수 (기존)</option><option value="sym">종목별 (손절 거리로 · 레버리지 = 최대)</option></select></label>
+			<label id="ai3LevModeField" hidden title="[알트코인] 레버리지 방식. 모든 종목 같은 배수: 입력한 레버리지를 모든 포지션에 씀(기존). 종목별: 포지션마다 손절 거리로 레버리지를 정함(1 ~ 입력 레버리지, 최대 10배) — 포지션 크기는 1배와 같고 증거금만 줄어 같은 거래를 더 적은 투자 금액으로 할 수 있음">[알트코인] 레버리지 방식<select id="ai3LevMode"><option value="all" selected>모든 종목 같은 배수 (기존)</option><option value="sym">종목별 (손절 거리로 · 레버리지 = 최대)</option></select></label>
 			<label id="ai3SizeBaseField" hidden title="종목별 레버리지 방식에서 포지션 크기를 정하는 기준 금액 (투자 금액 ~ 투자 금액의 3배, 비우면 투자 금액). 예: 400 이면 투자 금액이 200 이어도 400 · 1배와 같은 크기로 진입 — 수익률 · MDD %는 투자 금액 기준">크기 기준 금액 (USDT)<input id="ai3SizeBase" type="number" min="10" step="1" inputmode="decimal" /></label>
 			<div class="strategy-field">
 				<div class="strategy-field-head"><label for="strategy">거래 전략</label><button id="strategyInfo" type="button" class="guide-link" title="선택한 전략의 규칙·설계 이유·검증 결과·주의점 보기" aria-haspopup="dialog">ⓘ 전략 소개</button></div>
@@ -31,16 +31,16 @@
 					<option value="turtle3">터틀전략3 (SOXLB 1시간봉 전용 최적화)</option>
 					<option value="ai1">AI전략1 (SOXLB 1시간봉 · 슈퍼트렌드+MACD)</option>
 					<option value="ai2">AI전략2 (SOXLB_뉴욕세션스위칭 · 1시간봉)</option>
-					<option value="ai2k">AI전략2 (KORU_서울세션스위칭 · 1시간봉)</option>
+					<option value="ai2k">[KORU]_1.0_서울세션스위칭</option>
 					<option value="ai2v2">AI전략2 V2 (SOXL_변곡점 2칸 · 상승·하락 초반 · 횡보장 쉼 · 1시간봉)</option>
-					<option value="ai2v3">AI전략2 V3 (SOXL_V2 2칸 + AI1 2칸 · 다툼 구간 초반 · 1시간봉)</option>
-					<option value="ai2b">AI전략2 (BTC_50일선 추세돌파 · 1시간봉)</option>
-					<option value="ai2e">AI전략2 (ETH_3중 추세돌파 · 1시간봉)</option>
-					<option value="aixag">AI전략(XAG_8중 세션 · 1시간봉)</option>
+					<option value="ai2v3">[SOXL]_1.0_SOXL_V2 2칸 + AI1 2칸</option>
+					<option value="ai2b">[BTC]_1.0_50일선 추세돌파</option>
+					<option value="ai2e">[ETH]_1.0_3중 추세돌파</option>
+					<option value="aixag">[XAG]_1.0_8중 세션</option>
 					<option value="aiscalp">AI 초단타 전략 (XRP·SOL 급락 반등 · 1분봉 · 롱 · 평균 보유 약 7분)</option>
 					<option value="aiv1">AI 내멋대로 전략 V1 (대형 코인 추세 돌파 · 거래대금 상위 16종목 · 최대 6종목 · 롱 · 1시간봉)</option>
 					<option value="aiv1p">AI 내멋대로 전략 V1.1 (V1 + 과열 감산 · 5일 뒤 절반 익절 · 거래대금 상위 16종목 · 최대 6종목 · 롱 · 1시간봉)</option>
-					<option value="ai3alt">AI3 알트코인 급등 반전 (거래대금 1~50위 · 최대 5종목 · 숏 2종 + 롱 2종 · 거래당 위험 1.5%, P4 0.5%)</option>
+					<option value="ai3alt">[알트코인]_1.0_급등 반전 · 롱숏 · 최대 5종목</option>
 					<option value="altTrend12">알트코인 급등락 추세추종 전략 V1.2 (거래대금 1~50위 · 최대 20종목 · 롱 2종 + 숏 1종 · 거래량 확인)</option>
 					<option value="altTrend11">알트코인 급등락 추세추종 전략 V1.1 (거래대금 1~50위 · 최대 10종목 · BTC 20일선으로 롱·숏 전환)</option>
 					<option value="altTrend">알트코인 급등락 추세추종 전략 V1.0 (거래대금 1~50위 · 최대 종목 수 선택 · 롱)</option>

@@ -706,6 +706,17 @@ function runAi2e(rows, commissionRate, compound, directions, startIndex = 0) {
 //       극값이 ± lockAt·N 에 닿으면 손절 = ± lockStop·N 으로 잠그고 그 뒤 극값 ∓ trail·N 으로 따라감. 청산한 봉에는 그 슬리브 재진입 없음.
 // 크기: 1N = 슬리브 금액의 risk% × 레버리지 (슬리브 자산 × 레버리지 ÷ 종가 이하) → 실거래(strategies.xag_*)·비교(compare.sim_xag)와 같은 값
 const XAG_SYMBOL = 'XAGUSDT';
+/* 전략 이름 (2026-12-30): '[종목]_버전_이름' — 실거래기(TEST_2_REAL) static/app.js STRATEGY_META · strategies.STRATEGY_VERSIONS 와 같은 이름 · 버전.
+ * 전략 규칙을 고치면 세 곳 모두 버전을 1.1 · 1.2 … 로 올림 */
+const STRATEGY_NAMES = {
+	ai2k: ['KORU', '1.0', '서울세션스위칭'],
+	ai2v3: ['SOXL', '1.0', 'SOXL_V2 2칸 + AI1 2칸'],
+	ai2b: ['BTC', '1.0', '50일선 추세돌파'],
+	ai2e: ['ETH', '1.0', '3중 추세돌파'],
+	aixag: ['XAG', '1.0', '8중 세션'],
+	ai3alt: ['알트코인', '1.0', '급등 반전 · 롱숏 · 최대 {slots}종목'],
+};
+const sName = (s, slots) => { const m = STRATEGY_NAMES[s]; return m ? `[${m[0]}]_${m[1]}_${m[2].replace('{slots}', slots || 5)}` : s; };
 const XAG_COMMON = { interval: '1h', atr: 20, emaWin: 1000 };
 const XAG_SLEEVES = [
 	{ name: '추세 켈트너168', kind: 'kc', ema: 168, mult: 3, trend: 0, stop: 5, takeProfit: 20, lockAt: 5, lockStop: 1, trail: 8, stale: 0, risk: .35, minVol: 0, weight: .06 },
@@ -2601,7 +2612,7 @@ async function runAltBacktest({ start, end, commission, leverage, fundingMode, c
 	const famLine = (k, name) => { const f = famStats(k); return `${name} ${k} ${f.n}건 ${money(f.pnl)} (승률 ${f.win.toFixed(1)}%)`; };
 	const famText = ai3 ? [famLine('WS4', '숏'), famLine('M3', '롱'), famLine('M4', '롱'), famLine('P4', '숏')].join(' · ') : v12 ? `롱① M2 ${famStats('M2').n}건 ${money(famStats('M2').pnl)} (승률 ${famStats('M2').win.toFixed(1)}%) · 롱② B2 ${famStats('B2').n}건 ${money(famStats('B2').pnl)} (승률 ${famStats('B2').win.toFixed(1)}%) · 숏 P ${famStats('P').n}건 ${money(famStats('P').pnl)} (승률 ${famStats('P').win.toFixed(1)}%)`
 		: `${v11 ? '롱' : 'B'} ${fb.n}건 ${money(fb.pnl)} (승률 ${fb.win.toFixed(1)}%) · ${v11 ? '숏' : 'M'} ${fm.n}건 ${money(fm.pnl)} (승률 ${fm.win.toFixed(1)}%)`;
-	const validationText = `${ai3 ? 'AI3 알트코인 급등 반전 개정 v36 (숏 2종 + 롱 2종 · 거래당 위험 1.7%, 숏② P4 0.567% · WS4 1/3 익절 · WS4 조기 손절 · M3 본전 잠금 · M3 쏠림 필터 · M3 최대 3종목 · 진입 크기: 낙폭 · BTC 변동성 · 주문 흐름 · 롱숏 비율 · 최대 5종목)' : v12 ? '알트코인 급등락 추세추종 V1.2 (롱 2종 + 숏 1종 · 국면 전환 · 거래량 확인)' : v11 ? '알트코인 급등락 추세추종 V1.1 (롱·숏 국면 전환)' : '알트코인 급등락 추세추종 V1.0 (롱 전용)'} · 투자 금액 $${fmtUsd(capital)} · 최대 ${slots}종목 · 종목당 증거금 ${compound ? '평가 자산' : '투자 금액'}/${slots} (시작 $${fmtUsd(margin)} × ${lev}배 = 포지션 $${fmtUsd(margin * lev)}) · 매시간 24시간 거래대금 1~${ALT2.top}위 알트 감시 (선물 ${eligibleCount}종목 중 후보 ${symbols.length}종목). ${rules}. ` +
+	const validationText = `${ai3 ? sName('ai3alt', slots) + ' (v36 규칙: 숏 2종 + 롱 2종 · 거래당 위험 1.7%, 숏② P4 0.567% · WS4 1/3 익절 · WS4 조기 손절 · M3 본전 잠금 · M3 쏠림 필터 · M3 최대 3종목 · 진입 크기: 낙폭 · BTC 변동성 · 주문 흐름 · 롱숏 비율 · 최대 5종목)' : v12 ? '알트코인 급등락 추세추종 V1.2 (롱 2종 + 숏 1종 · 국면 전환 · 거래량 확인)' : v11 ? '알트코인 급등락 추세추종 V1.1 (롱·숏 국면 전환)' : '알트코인 급등락 추세추종 V1.0 (롱 전용)'} · 투자 금액 $${fmtUsd(capital)} · 최대 ${slots}종목 · 종목당 증거금 ${compound ? '평가 자산' : '투자 금액'}/${slots} (시작 $${fmtUsd(margin)} × ${lev}배 = 포지션 $${fmtUsd(margin * lev)}) · 매시간 24시간 거래대금 1~${ALT2.top}위 알트 감시 (선물 ${eligibleCount}종목 중 후보 ${symbols.length}종목). ${rules}. ` +
 		`결과: ${famText}${ai3 ? ` · 청산 이유 ${Object.entries(result.trades.reduce((m, x) => { const r = x.reason.replace(/^\[[^\]]*\] /, ''); m[r] = (m[r] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]).map(([r, n]) => `${r} ${n}건`).join(' · ')}` : ''} · 거래 종목 ${uniqueSymbols}개 · 평균 보유 ${avgHold.toFixed(1)}시간 · 강제청산 ${result.liquidations}건${levDist}${result.halted ? ' · 계좌 자산이 0이 되어 거래 중단' : ''}${result.openAtEnd ? ` · 기간 종료 시 보유 ${result.openAtEnd}건은 종가 청산` : ''}. ` +
 		`${fundingLabel} · 펀딩비 순${result.fundingTotal >= 0 ? '지불' : '수령'} ${money(-result.fundingTotal)}. 복리 ${compound ? 'ON' : 'OFF'}. ` +
 		(symLev ? `레버리지 방식: 종목별 (최대 ${lev}배 · 크기 기준 금액 $${fmtUsd(sb)} — 포지션 크기는 크기 기준 금액으로 정하고, 수익률 · MDD는 투자 금액 $${fmtUsd(capital)} 기준). ` : '') +
@@ -3489,7 +3500,7 @@ function updateMinCapNote() {
 	const all = round(s.need[n - 1]), p95 = round(s.need[Math.max(0, Math.ceil(n * .95) - 1)]);
 	const k = skipped(s.capital), pct = c => Math.round(c / n * 100);
 	const rule = s.alt
-		? `종목마다 그 종목의 바이낸스 선물 최소 주문(대부분 주문 금액 5 USDT 이상)으로 계산 · ${s.scalp ? `종목당 주문 금액 = 투자 금액(복리 ON이면 평가 자산) × ${SCALP.frac * 100}% × 레버리지 ${s.leverage}배` : s.v1 ? `종목당 주문 금액 = 손절(4×ATR)에 걸리면 투자 금액의 ${(V1.risk * 100 * s.leverage).toFixed(1)}%를 잃는 크기(보통 투자 금액의 ${(4 * s.leverage).toFixed(0)} ~ ${(23 * s.leverage).toFixed(0)}%, 최대 ${V1.capPos * 100 * s.leverage}%)` : s.levMode === 'sym' ? `종목당 주문 금액 = 크기 기준 금액($${fmtUsd(s.sizeBase)}) × 손절 위험 ${+(ALT_AI3_V36.risk * 100).toFixed(2)}% ÷ 손절 거리 비율, 최대 크기 기준 금액 ÷ ${s.slots}종목 × ${ALT_AI3_V36.capMult} (종목별 레버리지 방식 — 투자 금액을 바꿀 때 크기 기준 금액도 같은 비율로 바꾼다고 보고 계산)` : `종목당 주문 금액 = 투자 금액 ÷ 최대 ${s.slots}종목 × 레버리지${s.ai3 ? ` (AI3 는 손절 위험 ${+(ALT_AI3_V36.risk * 100).toFixed(2)}% 기준이라 더 작음)` : ''}`}${s.noRule ? ` · 거래소 규칙이 없는 종목(상장 폐지 등) 진입 ${s.noRule}회는 제외` : ''}`
+		? `종목마다 그 종목의 바이낸스 선물 최소 주문(대부분 주문 금액 5 USDT 이상)으로 계산 · ${s.scalp ? `종목당 주문 금액 = 투자 금액(복리 ON이면 평가 자산) × ${SCALP.frac * 100}% × 레버리지 ${s.leverage}배` : s.v1 ? `종목당 주문 금액 = 손절(4×ATR)에 걸리면 투자 금액의 ${(V1.risk * 100 * s.leverage).toFixed(1)}%를 잃는 크기(보통 투자 금액의 ${(4 * s.leverage).toFixed(0)} ~ ${(23 * s.leverage).toFixed(0)}%, 최대 ${V1.capPos * 100 * s.leverage}%)` : s.levMode === 'sym' ? `종목당 주문 금액 = 크기 기준 금액($${fmtUsd(s.sizeBase)}) × 손절 위험 ${+(ALT_AI3_V36.risk * 100).toFixed(2)}% ÷ 손절 거리 비율, 최대 크기 기준 금액 ÷ ${s.slots}종목 × ${ALT_AI3_V36.capMult} (종목별 레버리지 방식 — 투자 금액을 바꿀 때 크기 기준 금액도 같은 비율로 바꾼다고 보고 계산)` : `종목당 주문 금액 = 투자 금액 ÷ 최대 ${s.slots}종목 × 레버리지${s.ai3 ? ` ([알트코인]은 손절 위험 ${+(ALT_AI3_V36.risk * 100).toFixed(2)}% 기준이라 더 작음)` : ''}`}${s.noRule ? ` · 거래소 규칙이 없는 종목(상장 폐지 등) 진입 ${s.noRule}회는 제외` : ''}`
 		: (() => { const [sym, r] = [...s.used][0]; return `바이낸스 ${escHtml(sym)} 선물 최소 주문: 수량 ${escHtml(r.step)} 단위 · 주문 금액 ${r.minNotional} USDT 이상`; })();
 	const now = !k ? `<span class="positive">이번 투자 금액 $${fmtUsd(s.capital)}이면 모든 ${subj} 실거래에서도 주문됩니다</span>`
 		: s.alt ? `<span class="negative">이번 투자 금액 $${fmtUsd(s.capital)}이면 ${k}회(${pct(k)}%)가 최소 주문 미만이라 진입하지 못합니다</span> (이 시뮬레이션도 실거래처럼 건너뛰고 계산한 결과입니다)`
@@ -3561,7 +3572,7 @@ async function runBacktest() {
 			if(end<=start)throw new Error('기간을 확인하세요.');
 			const fundingMode=$('funding').value;
 			const slots=Number($('altSlots').value)||ALT_SLOT_DEFAULT;
-			if(altVer==='ai3'&&!(slots>=1&&slots<=ALT_AI3.slots))throw new Error(`AI3 는 최대 ${ALT_AI3.slots}종목까지만 허용합니다.`);
+			if(altVer==='ai3'&&!(slots>=1&&slots<=ALT_AI3.slots))throw new Error(`[알트코인] 급등 반전은 최대 ${ALT_AI3.slots}종목까지만 허용합니다.`);
 			const {levMode,sizeBase}=ai3LevInput(altVer==='ai3',capital,leverage); // AI3 종목별 레버리지 방식 (아니면 'all' · null)
 			const alt=await runAltBacktest({start,end,commission,leverage,fundingMode,capital,compound,slots,version:altVer,directions:altV11?directions:null,levMode,sizeBase});
 			statsForResult(alt.result);renderTrades(alt.result.trades);
@@ -3576,12 +3587,12 @@ async function runBacktest() {
 		if($('strategy').value==='turtle3'&&interval!=='1h')throw new Error('터틀전략3은 1시간봉 전용입니다.');
 		if($('strategy').value==='ai1'&&interval!=='1h')throw new Error('AI전략1은 1시간봉 전용입니다.');
 		if($('strategy').value==='ai2'&&interval!=='1h')throw new Error('AI전략2는 1시간봉 전용입니다.');
-		if($('strategy').value==='ai2k'&&interval!=='1h')throw new Error('AI전략2(KORU)는 1시간봉 전용입니다.');
+		if($('strategy').value==='ai2k'&&interval!=='1h')throw new Error(`${sName('ai2k')}은 1시간봉 전용입니다.`);
 		if($('strategy').value==='ai2v2'&&interval!=='1h')throw new Error('AI전략2 V2(SOXL)는 1시간봉 전용입니다.');
-		if($('strategy').value==='ai2v3'&&interval!=='1h')throw new Error('AI전략2 V3(SOXL)는 1시간봉 전용입니다.');
-		if($('strategy').value==='ai2b'&&interval!=='1h')throw new Error('AI전략2 (BTC)는 1시간봉 전용입니다.');
-		if($('strategy').value==='ai2e'&&interval!=='1h')throw new Error('AI전략2 (ETH)는 1시간봉 전용입니다.');
-		if($('strategy').value==='aixag'&&interval!=='1h')throw new Error('AI전략(XAG)는 1시간봉 전용입니다.');
+		if($('strategy').value==='ai2v3'&&interval!=='1h')throw new Error(`${sName('ai2v3')}은 1시간봉 전용입니다.`);
+		if($('strategy').value==='ai2b'&&interval!=='1h')throw new Error(`${sName('ai2b')}는 1시간봉 전용입니다.`);
+		if($('strategy').value==='ai2e'&&interval!=='1h')throw new Error(`${sName('ai2e')}는 1시간봉 전용입니다.`);
+		if($('strategy').value==='aixag'&&interval!=='1h')throw new Error(`${sName('aixag')}은 1시간봉 전용입니다.`);
 		if($('strategy').value==='turtle'&&interval!==TURTLE12_PARAMS.interval)throw new Error('터틀전략 1_VER1.2는 30분봉 전용입니다.');
 		$('symbol').value=symbol;
 		// 터틀 VER1.2: 시작일 전 2400봉(50일)을 함께 받아 이동평균·N을 계산 → 시작일 첫 봉부터 실거래와 같은 판단 (거래·자산은 시작일부터)
@@ -3623,7 +3634,7 @@ async function runBacktest() {
 			const count=reason=>result.trades.filter(trade=>trade.reason.endsWith('] '+reason)).length;
 			const months=Math.max(1e-9,(rows[rows.length-1].time-rows[0].time)/(30.44*24*HOUR));
 			const sleeveText=result.sleeves.map(item=>`${item.name} ${formatPct(item.stats.total)} / MDD ${formatPct(item.stats.mdd)} / ${item.stats.trades}건`).join(' · ');
-			validationText=`${symbol!==AI2E_SYMBOL?`⚠ ${AI2E_SYMBOL} 1시간봉 7년 데이터로 정한 규칙을 ${symbol}에 적용한 결과입니다. 종목이 다르면 성과가 크게 다를 수 있습니다. `:''}AI전략2 (ETH_3중 추세돌파) · 1시간봉 · 투자 금액을 1/3씩 쓰는 세 슬리브: ① 1봉 돌파(40일선 방향, 주말 진입 없음) ② 켈트너24(24시간 EMA ± 3N 밴드 돌파, 50일선 방향) ③ 켈트너48(48시간 EMA ± 3N, 40일선 방향) / 크기: 200일선과 같은 쪽이고 10N 이내면 1N = 슬리브 금액${compound?'(복리: 슬리브 자산)':''}의 1%, 아니면 0.25% (× 레버리지) / 청산 ①② 손절 ∓4N · 목표 ±12N · 3N 유리하면 ±2N 잠금 뒤 6N 추적, ③ 손절 ∓3N · 목표 ±60N · 3N 유리하면 ±1N 잠금 뒤 4N 추적 / ① 약한 신호 거래는 잠금 전 2N 유리하면 손절 ±0.5N(수익 보호). 슬리브별 (각 슬리브 금액 기준) ${sleeveText}. 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2 (ETH) ${formatPct(v.total)} / 승률 ${formatPct(v.winRate)} / MDD ${formatPct(v.mdd)} / ${v.trades}건 (월 ${(v.trades/months).toFixed(1)}건) · 롱 ${longs.length}건 ${signedUsd(sum(longs))} (승률 ${formatPct(win(longs))}) · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))} (승률 ${formatPct(win(shorts))}) · 수익 잠금 청산 ${count('수익 잠금 청산')}건 · 수익 보호 청산 ${count('수익 보호 청산')}건 · 추적 손절 ${count('추적 손절')}건 · 목표 익절 ${count('목표 익절')}건 · ATR 손절 ${count('ATR 손절')}건.`;
+			validationText=`${symbol!==AI2E_SYMBOL?`⚠ ${AI2E_SYMBOL} 1시간봉 7년 데이터로 정한 규칙을 ${symbol}에 적용한 결과입니다. 종목이 다르면 성과가 크게 다를 수 있습니다. `:''}${sName('ai2e')} · 1시간봉 · 투자 금액을 1/3씩 쓰는 세 슬리브: ① 1봉 돌파(40일선 방향, 주말 진입 없음) ② 켈트너24(24시간 EMA ± 3N 밴드 돌파, 50일선 방향) ③ 켈트너48(48시간 EMA ± 3N, 40일선 방향) / 크기: 200일선과 같은 쪽이고 10N 이내면 1N = 슬리브 금액${compound?'(복리: 슬리브 자산)':''}의 1%, 아니면 0.25% (× 레버리지) / 청산 ①② 손절 ∓4N · 목표 ±12N · 3N 유리하면 ±2N 잠금 뒤 6N 추적, ③ 손절 ∓3N · 목표 ±60N · 3N 유리하면 ±1N 잠금 뒤 4N 추적 / ① 약한 신호 거래는 잠금 전 2N 유리하면 손절 ±0.5N(수익 보호). 슬리브별 (각 슬리브 금액 기준) ${sleeveText}. 같은 구간 단순 보유 ${formatPct(hold)} → ${sName('ai2e')} ${formatPct(v.total)} / 승률 ${formatPct(v.winRate)} / MDD ${formatPct(v.mdd)} / ${v.trades}건 (월 ${(v.trades/months).toFixed(1)}건) · 롱 ${longs.length}건 ${signedUsd(sum(longs))} (승률 ${formatPct(win(longs))}) · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))} (승률 ${formatPct(win(shorts))}) · 수익 잠금 청산 ${count('수익 잠금 청산')}건 · 수익 보호 청산 ${count('수익 보호 청산')}건 · 추적 손절 ${count('추적 손절')}건 · 목표 익절 ${count('목표 익절')}건 · ATR 손절 ${count('ATR 손절')}건.`;
 		}
 		else if(strategy==='aixag'){
 			result=runXag(loaded,commission,compound,directions,startIndex);
@@ -3635,7 +3646,7 @@ async function runBacktest() {
 			const yearText=xagYearly(result,compound).map(y=>`${y.year} ${formatPct(y.ret)} / MDD ${formatPct(y.mdd)} / ${y.trades}건`).join(' · ');
 			const firstLive=rows.find(row=>row.time>=XAG_BN_START);
 			const dataText=xagData?(xagData.histBars?`데이터: ${new Date(rows[0].time).toISOString().slice(0,10)} ~ 2026-01-07 은 현물(XAG/USD, histdata) 1시간봉 + 그 뒤 바이낸스 XAGUSDT 선물 1시간봉${firstLive?'':' (바이낸스 구간 없음)'}. `:''):`⚠ ${XAG_SYMBOL} 1시간봉 7년 데이터로 정한 규칙을 ${symbol}에 적용한 결과입니다. 은의 거래 시간대 특성을 쓰는 전략이라 다른 종목에서는 의미가 없습니다. `;
-			validationText=`${xagData?xagData.histNote:''}${dataText}AI전략(XAG_8중 세션) · 1시간봉 · 시각 UTC · 토·일 진입 없음 · 투자 금액을 비중대로 나눈 8개 슬리브: 추세 3개(켈트너168 · 72봉 돌파 · 48봉 돌파, 각 6%, 1N = 슬리브 금액의 0.35%) · 런던 06~12시 전 평일 고저 첫 돌파(4%) · 아시아 07시 모멘텀(12%) · 23시 되돌림 1시간(35%) · 23시 되돌림 12시간(16%) · 22시 뉴욕장 되돌림(15%, 2026-12-29 비중 개정) (세션 1N = 슬리브 금액${compound?'(복리: 슬리브 자산)':''}의 1%, 모두 × 레버리지 · 슬리브 자산 × 레버리지 한도). 슬리브별 (각 슬리브 금액 기준) ${sleeveText}. 연도별 (${compound?'그해 시작 자산':'투자 금액'} 대비 수익 / 그해 MDD / 거래) ${yearText}. 같은 구간 단순 보유 ${formatPct(hold)} → AI전략(XAG) ${formatPct(v.total)} / 승률 ${formatPct(v.winRate)} / MDD ${formatPct(v.mdd)} / ${v.trades}건 (월 ${(v.trades/months).toFixed(1)}건) · 롱 ${longs.length}건 ${signedUsd(sum(longs))} (승률 ${formatPct(win(longs))}) · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))} (승률 ${formatPct(win(shorts))}).`;
+			validationText=`${xagData?xagData.histNote:''}${dataText}${sName('aixag')} · 1시간봉 · 시각 UTC · 토·일 진입 없음 · 투자 금액을 비중대로 나눈 8개 슬리브: 추세 3개(켈트너168 · 72봉 돌파 · 48봉 돌파, 각 6%, 1N = 슬리브 금액의 0.35%) · 런던 06~12시 전 평일 고저 첫 돌파(4%) · 아시아 07시 모멘텀(12%) · 23시 되돌림 1시간(35%) · 23시 되돌림 12시간(16%) · 22시 뉴욕장 되돌림(15%, 2026-12-29 비중 개정) (세션 1N = 슬리브 금액${compound?'(복리: 슬리브 자산)':''}의 1%, 모두 × 레버리지 · 슬리브 자산 × 레버리지 한도). 슬리브별 (각 슬리브 금액 기준) ${sleeveText}. 연도별 (${compound?'그해 시작 자산':'투자 금액'} 대비 수익 / 그해 MDD / 거래) ${yearText}. 같은 구간 단순 보유 ${formatPct(hold)} → ${sName('aixag')} ${formatPct(v.total)} / 승률 ${formatPct(v.winRate)} / MDD ${formatPct(v.mdd)} / ${v.trades}건 (월 ${(v.trades/months).toFixed(1)}건) · 롱 ${longs.length}건 ${signedUsd(sum(longs))} (승률 ${formatPct(win(longs))}) · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))} (승률 ${formatPct(win(shorts))}).`;
 		}
 		else if(strategy==='ai2b'){
 			result=runAi2b(loaded,commission,compound,directions,startIndex);
@@ -3644,7 +3655,7 @@ async function runBacktest() {
 			const sum=list=>list.reduce((total,trade)=>total+trade.pnl,0),signedUsd=v=>`${v>=0?'+':'-'}$${fmtUsd(Math.abs(v))}`,win=list=>list.length?list.filter(t=>t.pnl>0).length/list.length*100:0;
 			const count=reason=>result.trades.filter(trade=>trade.reason===reason).length;
 			const months=Math.max(1e-9,(rows[rows.length-1].time-rows[0].time)/(30.44*24*HOUR));
-			validationText=`${symbol!==AI2B_SYMBOL?`⚠ ${AI2B_SYMBOL} 1시간봉 7년 데이터로 정한 규칙을 ${symbol}에 적용한 결과입니다. 종목이 다르면 성과가 크게 다를 수 있습니다. `:''}AI전략2 (BTC_50일선 추세돌파) · 1시간봉 · 50일(1200봉) 이동평균 위 = 롱만 / 아래 = 숏만 · 종가가 직전 ${AI2B_PARAMS.entry}봉 최고가(숏은 최저가) 돌파 시 진입 · 주말(한국시간 토 09:00 ~ 월 09:00) 신규 진입 없음 / 손절 진입 종가 ∓ ${AI2B_PARAMS.stop}N · 익절 ± ${AI2B_PARAMS.takeProfit}N · ${AI2B_PARAMS.lockAt}N 유리해지면 손절을 진입가 ± ${AI2B_PARAMS.lockStop}N으로 올림(수익 잠금) · 잠금 전 ${AI2B_PARAMS.stale}시간 지나면 종가 청산 / 크기: 종가가 150일(3600봉) 이동평균과 같은 쪽이고 그 선에서 ${AI2B_PARAMS.far}N 이내면 강한 신호 → 1N = 투자 금액${compound?'(복리: 자산)':''}의 ${AI2B_PARAMS.risk}%, 아니면 ${AI2B_PARAMS.weakRisk}% (× 레버리지, 자산 한도). 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2 (BTC) ${formatPct(v.total)} / 승률 ${formatPct(v.winRate)} / MDD ${formatPct(v.mdd)} / ${v.trades}건 (월 ${(v.trades/months).toFixed(1)}건) · 롱 ${longs.length}건 ${signedUsd(sum(longs))} (승률 ${formatPct(win(longs))}) · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))} (승률 ${formatPct(win(shorts))}) · 목표 익절 ${count('목표 익절')}건 · 수익 잠금 청산 ${count('수익 잠금 청산')}건 · ATR 손절 ${count('ATR 손절')}건 · 시간 청산 ${count('시간 청산')}건.`;
+			validationText=`${symbol!==AI2B_SYMBOL?`⚠ ${AI2B_SYMBOL} 1시간봉 7년 데이터로 정한 규칙을 ${symbol}에 적용한 결과입니다. 종목이 다르면 성과가 크게 다를 수 있습니다. `:''}${sName('ai2b')} · 1시간봉 · 50일(1200봉) 이동평균 위 = 롱만 / 아래 = 숏만 · 종가가 직전 ${AI2B_PARAMS.entry}봉 최고가(숏은 최저가) 돌파 시 진입 · 주말(한국시간 토 09:00 ~ 월 09:00) 신규 진입 없음 / 손절 진입 종가 ∓ ${AI2B_PARAMS.stop}N · 익절 ± ${AI2B_PARAMS.takeProfit}N · ${AI2B_PARAMS.lockAt}N 유리해지면 손절을 진입가 ± ${AI2B_PARAMS.lockStop}N으로 올림(수익 잠금) · 잠금 전 ${AI2B_PARAMS.stale}시간 지나면 종가 청산 / 크기: 종가가 150일(3600봉) 이동평균과 같은 쪽이고 그 선에서 ${AI2B_PARAMS.far}N 이내면 강한 신호 → 1N = 투자 금액${compound?'(복리: 자산)':''}의 ${AI2B_PARAMS.risk}%, 아니면 ${AI2B_PARAMS.weakRisk}% (× 레버리지, 자산 한도). 같은 구간 단순 보유 ${formatPct(hold)} → ${sName('ai2b')} ${formatPct(v.total)} / 승률 ${formatPct(v.winRate)} / MDD ${formatPct(v.mdd)} / ${v.trades}건 (월 ${(v.trades/months).toFixed(1)}건) · 롱 ${longs.length}건 ${signedUsd(sum(longs))} (승률 ${formatPct(win(longs))}) · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))} (승률 ${formatPct(win(shorts))}) · 목표 익절 ${count('목표 익절')}건 · 수익 잠금 청산 ${count('수익 잠금 청산')}건 · ATR 손절 ${count('ATR 손절')}건 · 시간 청산 ${count('시간 청산')}건.`;
 		}
 		else if(strategy==='ai2'){
 			result=runAIStrategy2(loaded,commission,compound,directions,startIndex);
@@ -3667,7 +3678,7 @@ async function runBacktest() {
 			const wkd=sg.filter((x,k)=>x.tags.includes('wkd')&&!(sg[k-1]&&sg[k-1].tags.includes('wkd'))).length;
 			const sleeveText=result.sleeves.map(x=>`칸${x.name==='기본'?'1':'2'}(${x.name}) ${x.trades}건 ${signedUsd(x.pnl)}`).join(' · ');
 			const fundText=fund.length?`펀딩 보호는 실제 정산 기록 ${fund.length}회로 계산(펀딩비 설정과 따로).`:'⚠ 펀딩 보호 계산 불가 — 실제 펀딩 기록을 받지 못해 펀딩 보호 없이 계산했습니다(실거래와 다를 수 있음).';
-			validationText=`${symbol!==AI2K_SYMBOL?`⚠ ${AI2K_SYMBOL}(KORU) 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 한국 증시 시간에 움직이는 한국 주식·ETF 기초 종목이 아니면 의미가 없습니다. `:''}${src}AI전략2 (KORU_서울세션스위칭 · F8 2026-12-30) · 기본 방향: 평일 한국장(08:00~15:00 KST) 숏 / 미국 정규장(평일 09:00~16:00 ET) 추세 방향(현재가 vs 4·5·6·7일 전 뉴욕 일봉 종가 다수결, 동률이면 무포지션) / 그 외 시간 롱. F8 조각: 주말(토 08시~월 08시) 롱 2배 · 월요일 11~14시 롱 · R15(평일 08→15시 하락이 지난 평일 20번의 하위 20%면 15~16시 롱 2배, 그날 16시~미국장 시작 전은 쉼) · R08(화~금 전날 15시→07시 상승이 지난 20번의 상위 20%면 08~09시 숏 2배, 그날 15시~미국장 시작 전은 쉼) · 펀딩 보호(내는 쪽 펀딩이 시간당 0.1% 이상이면 쉼). 칸1(기본) · 칸2(추가)가 각각 투자 금액 × 레버리지로 진입(최대 노출 2배, 자산 공용), 가격 손절 없음 · 실거래와 같이 시작일 전 봉까지 써서 계산. 이 기간 주말 ${wkd}번 · R15 ${cnt('r15')}번 · R08 ${cnt('r08')}번 · 저녁 쉼 ${cnt('r16')+cnt('r08e')}봉 · 펀딩 보호 ${cnt('fs')+cnt('fl')}봉. ${fundText} 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2(KORU) ${formatPct(ai.total)} / 승률 ${formatPct(ai.winRate)} / MDD ${formatPct(ai.mdd)} / ${ai.trades}건 (${sleeveText} · 롱 ${longs.length}건 ${signedUsd(sum(longs))} · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))}).`;
+			validationText=`${symbol!==AI2K_SYMBOL?`⚠ ${AI2K_SYMBOL}(KORU) 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 한국 증시 시간에 움직이는 한국 주식·ETF 기초 종목이 아니면 의미가 없습니다. `:''}${src}${sName('ai2k')} (F8 2026-12-30) · 기본 방향: 평일 한국장(08:00~15:00 KST) 숏 / 미국 정규장(평일 09:00~16:00 ET) 추세 방향(현재가 vs 4·5·6·7일 전 뉴욕 일봉 종가 다수결, 동률이면 무포지션) / 그 외 시간 롱. F8 조각: 주말(토 08시~월 08시) 롱 2배 · 월요일 11~14시 롱 · R15(평일 08→15시 하락이 지난 평일 20번의 하위 20%면 15~16시 롱 2배, 그날 16시~미국장 시작 전은 쉼) · R08(화~금 전날 15시→07시 상승이 지난 20번의 상위 20%면 08~09시 숏 2배, 그날 15시~미국장 시작 전은 쉼) · 펀딩 보호(내는 쪽 펀딩이 시간당 0.1% 이상이면 쉼). 칸1(기본) · 칸2(추가)가 각각 투자 금액 × 레버리지로 진입(최대 노출 2배, 자산 공용), 가격 손절 없음 · 실거래와 같이 시작일 전 봉까지 써서 계산. 이 기간 주말 ${wkd}번 · R15 ${cnt('r15')}번 · R08 ${cnt('r08')}번 · 저녁 쉼 ${cnt('r16')+cnt('r08e')}봉 · 펀딩 보호 ${cnt('fs')+cnt('fl')}봉. ${fundText} 같은 구간 단순 보유 ${formatPct(hold)} → ${sName('ai2k')} ${formatPct(ai.total)} / 승률 ${formatPct(ai.winRate)} / MDD ${formatPct(ai.mdd)} / ${ai.trades}건 (${sleeveText} · 롱 ${longs.length}건 ${signedUsd(sum(longs))} · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))}).`;
 		}
 		else if(strategy==='ai2v2'){
 			result=runAIStrategy2V2(loaded,commission,compound,directions,startIndex);
@@ -3687,7 +3698,7 @@ async function runBacktest() {
 			const months=Math.max(1e-9,(rows[rows.length-1].time-rows[0].time)/(30.44*24*HOUR));
 			const partials=result.trades.filter(trade=>trade.reason.includes('익절 후')).length,revs=result.trades.filter(trade=>trade.reversal);
 			const sleeveText=result.sleeves.map(item=>`${item.name} 칸(${item.weight>.3?'1/3':'1/6'}) ${formatPct(item.stats.total)} / MDD ${formatPct(item.stats.mdd)} / 승률 ${formatPct(item.stats.winRate)} / ${item.stats.trades}건`).join(' · ');
-			validationText=`${symbol!==AI2V3_SYMBOL?`⚠ ${AI2V3_SYMBOL} 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 종목이 다르면 성과가 크게 다를 수 있습니다. `:''}AI전략2 V3 (SOXL_V2 2칸 + AI1 2칸) · 1시간봉 · 투자 금액을 네 칸이 나눠 씀 (실거래와 같이 시작일 전 1년 봉까지 써서 계산): ① 합의 칸(1/3) — V2 합의 칸 그대로 (50시간 이동평균 방향 · MACD 4종 × 박스 4종 × 방향 전환 4종 = 64개 구성원 합의 70% 이상 진입 · 25% 미만 청산) ② 초반 칸(1/3) — V2 초반 칸(24봉 돌파 진입 · 3봉 안 라인 합의 50% 확인 · 1 ATR 역행 청산 · 라인 합의 25% 미만 청산 · 수익 3.5 ATR 뒤 EMA8 역돌파 빠른 청산)에 다툼 구간 조건: 최근 120봉 동안 50시간 이동평균 방향이 4번 이상 바뀌었을 때만 새 진입 / ①② 칸 금액${compound?'(복리: 칸 자산)':''} × 레버리지 전액 · 가격 손절 없음 · 뉴욕 금 17시 ~ 월 04시 마감 봉은 새 진입 없음 · 숏 청산 → 롱 반전(12-29 개선: 숏을 닫는 봉에 일반 진입이 없으면 같은 봉 종가에 롱 — 합의 칸 반전 롱은 합의 25%에 닿기 전까지 −50% 이하일 때만 청산, 초반 칸 반전 롱은 6봉 확인 · 2 ATR 역행 청산) ③ 슈퍼트렌드 칸 · ④ MACD 칸(각 1/6) — AI전략1 두 슬리브 규칙 + 50시간 이동평균 방향으로만 진입 (슈퍼트렌드(10, 3) + EMA100 · 24봉 박스(고저폭 < ATR × 5)면 쉼 · 손절 1 ATR / MACD(12, 26, 9) 교차 · 손절 2 ATR, 칸 금액의 1.5% 위험, +1.5N에서 1/3 분할 익절 뒤 손절 진입가 -0.3N, 48봉 시간청산). 칸별 (각 칸 금액 기준) ${sleeveText}. 같은 구간 단순 보유 ${formatPct(hold)} → AI전략2 V3 ${formatPct(v.total)} / 승률 ${formatPct(v.winRate)} / MDD ${formatPct(v.mdd)} / ${v.trades}건 (월 ${(v.trades/months).toFixed(1)}건 · 분할 익절 ${partials}건) · 롱 ${longs.length}건 ${signedUsd(sum(longs))} (승률 ${formatPct(win(longs))}) · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))} (승률 ${formatPct(win(shorts))}) · 그중 숏 청산 → 롱 반전 ${revs.length}건 ${signedUsd(sum(revs))} (승률 ${formatPct(win(revs))}). 실거래는 네 칸이 순포지션 하나를 나눠 쓰므로 거래소 손절 주문 없이 AI1 칸 손절 · 분할 익절을 프로그램이 감시합니다.`;
+			validationText=`${symbol!==AI2V3_SYMBOL?`⚠ ${AI2V3_SYMBOL} 1시간봉 기준으로 만든 전략을 ${symbol}에 적용한 결과입니다. 종목이 다르면 성과가 크게 다를 수 있습니다. `:''}${sName('ai2v3')} · 1시간봉 · 투자 금액을 네 칸이 나눠 씀 (실거래와 같이 시작일 전 1년 봉까지 써서 계산): ① 합의 칸(1/3) — V2 합의 칸 그대로 (50시간 이동평균 방향 · MACD 4종 × 박스 4종 × 방향 전환 4종 = 64개 구성원 합의 70% 이상 진입 · 25% 미만 청산) ② 초반 칸(1/3) — V2 초반 칸(24봉 돌파 진입 · 3봉 안 라인 합의 50% 확인 · 1 ATR 역행 청산 · 라인 합의 25% 미만 청산 · 수익 3.5 ATR 뒤 EMA8 역돌파 빠른 청산)에 다툼 구간 조건: 최근 120봉 동안 50시간 이동평균 방향이 4번 이상 바뀌었을 때만 새 진입 / ①② 칸 금액${compound?'(복리: 칸 자산)':''} × 레버리지 전액 · 가격 손절 없음 · 뉴욕 금 17시 ~ 월 04시 마감 봉은 새 진입 없음 · 숏 청산 → 롱 반전(12-29 개선: 숏을 닫는 봉에 일반 진입이 없으면 같은 봉 종가에 롱 — 합의 칸 반전 롱은 합의 25%에 닿기 전까지 −50% 이하일 때만 청산, 초반 칸 반전 롱은 6봉 확인 · 2 ATR 역행 청산) ③ 슈퍼트렌드 칸 · ④ MACD 칸(각 1/6) — AI전략1 두 슬리브 규칙 + 50시간 이동평균 방향으로만 진입 (슈퍼트렌드(10, 3) + EMA100 · 24봉 박스(고저폭 < ATR × 5)면 쉼 · 손절 1 ATR / MACD(12, 26, 9) 교차 · 손절 2 ATR, 칸 금액의 1.5% 위험, +1.5N에서 1/3 분할 익절 뒤 손절 진입가 -0.3N, 48봉 시간청산). 칸별 (각 칸 금액 기준) ${sleeveText}. 같은 구간 단순 보유 ${formatPct(hold)} → ${sName('ai2v3')} ${formatPct(v.total)} / 승률 ${formatPct(v.winRate)} / MDD ${formatPct(v.mdd)} / ${v.trades}건 (월 ${(v.trades/months).toFixed(1)}건 · 분할 익절 ${partials}건) · 롱 ${longs.length}건 ${signedUsd(sum(longs))} (승률 ${formatPct(win(longs))}) · 숏 ${shorts.length}건 ${signedUsd(sum(shorts))} (승률 ${formatPct(win(shorts))}) · 그중 숏 청산 → 롱 반전 ${revs.length}건 ${signedUsd(sum(revs))} (승률 ${formatPct(win(revs))}). 실거래는 네 칸이 순포지션 하나를 나눠 쓰므로 거래소 손절 주문 없이 AI1 칸 손절 · 분할 익절을 프로그램이 감시합니다.`;
 		}
 		else if(strategy==='ai1'){
 			result=runAIStrategy1(rows,commission,compound,directions);
@@ -4201,7 +4212,7 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape' && se
  */
 const STRATEGY_GUIDES = {
 	aixag: {
-		title: 'AI전략(XAG_8중 세션)',
+		title: sName('aixag'),
 		tagline: 'XAGUSDT(은) 1시간봉 전용 · 은의 시간대별 성격(아시아 모멘텀 · 런던 돌파 · 뉴욕 마감 뒤 되돌림)을 쓰는 세션 슬리브 5개 + 느린 추세 슬리브 3개 · 롱·숏 · 서로 다른 날 수익을 내는 8개를 섞어 낙폭을 줄임',
 		tags: ['단일 종목', 'XAGUSDT', '1시간봉 전용', '롱·숏', '슬리브 8개 분산', '시간대(UTC) 전략', '되돌림 + 모멘텀 + 추세', '레버리지 5배 · 복리 OFF 권장', '7년 검증'],
 		stats: [
@@ -4212,7 +4223,7 @@ const STRATEGY_GUIDES = {
 			['거래 수', '월 24건 (7년 2,028건)'],
 			['연도별 (5배·OFF)', '7년 모두 +16% 이상'],
 		],
-		lead: '은(XAGUSDT) 1시간봉 7년(2019-12-18 ~ 2026-12-18, 수수료 0.05%, 펀딩비: 2026-01-07 바이낸스 상장 뒤는 실제 · 그 전은 4시간마다 +0.00813% 가정) 기준 5배·복리 OFF <b>+286%, MDD −8.0%, 월간 샤프 2.04, 승률 59.3%, 월 24건</b>입니다(2026-12-29 비중 개정 · 이전 비중은 +295%, MDD −9.0%). 연도별(투자 금액 대비) <b>+61 / +42 / +19 / +16 / +17 / +26 / +104%</b>로 모든 해가 플러스였고, 해마다 가장 큰 낙폭은 −2.1 ~ −8.0%였습니다. 비슷한 낙폭(−12%)에서 AI전략2 (BTC)보다 수익이 약 1.9배(8배·OFF +469% · MDD −12.1% vs +243% · −11.7%)이고, 바이낸스에서 실제로 거래된 2026년에는 +104%로 ETH(+44%)·BTC(+39%) 전략보다 높았습니다. 다만 2022~2024년처럼 은이 조용한 해에는 수익이 작고(+16~19%), 신고점을 9개월 동안 넘지 못한 구간이 있어 수익 곡선의 고르기는 ETH 전략보다 못합니다.',
+		lead: '은(XAGUSDT) 1시간봉 7년(2019-12-18 ~ 2026-12-18, 수수료 0.05%, 펀딩비: 2026-01-07 바이낸스 상장 뒤는 실제 · 그 전은 4시간마다 +0.00813% 가정) 기준 5배·복리 OFF <b>+286%, MDD −8.0%, 월간 샤프 2.04, 승률 59.3%, 월 24건</b>입니다(2026-12-29 비중 개정 · 이전 비중은 +295%, MDD −9.0%). 연도별(투자 금액 대비) <b>+61 / +42 / +19 / +16 / +17 / +26 / +104%</b>로 모든 해가 플러스였고, 해마다 가장 큰 낙폭은 −2.1 ~ −8.0%였습니다. 비슷한 낙폭(−12%)에서 [BTC] 50일선 추세돌파보다 수익이 약 1.9배(8배·OFF +469% · MDD −12.1% vs +243% · −11.7%)이고, 바이낸스에서 실제로 거래된 2026년에는 +104%로 ETH(+44%)·BTC(+39%) 전략보다 높았습니다. 다만 2022~2024년처럼 은이 조용한 해에는 수익이 작고(+16~19%), 신고점을 9개월 동안 넘지 못한 구간이 있어 수익 곡선의 고르기는 ETH 전략보다 못합니다.',
 		sections: [
 			{ title: '왜 이렇게 설계했나 (은의 성격)', items: [
 				'<b>추세만으로는 한계</b>: 은 1시간봉에서 돌파·켈트너 같은 추세 방식은 아무리 다듬어도 월간 샤프 1.0~1.2에서 멈췄습니다(ETH는 1.8). 은은 추세가 이어지기보다 <b>되돌아가는 성질</b>이 강하고, 금 신호 · 요일 · 달 효과 · 거래 시간 필터 · 롱숏 비대칭 필터는 효과가 없었습니다.',
@@ -4250,7 +4261,7 @@ const STRATEGY_GUIDES = {
 				'슬리브별(각 슬리브 금액 대비, 5배·OFF): 켈트너168 +523%(317건) · 72봉 돌파 +551%(376건) · 48봉 돌파 +443%(440건) · 런던 돌파 +848%(265건) · 아시아 모멘텀 +315%(186건) · 되돌림 1시간 +159%(191건) · 되돌림 12시간 +287%(113건) · 뉴욕장 되돌림 +143%(140건). 플러스인 달 74%, 가장 나쁜 달 −4.6%, 수익 곡선 R² 0.89.',
 				'최근 구간만 새로 시작했다면(5배·OFF): 1년 +101%(MDD −6.6%), 2년 +117%(−9.9%), 3년 +128%(−10.8%), 5년 +157%(−13.1%). 바이낸스 XAGUSDT 상장(2026-01-07) 뒤만 +99%(MDD −4.7%). 가장 길게 신고점을 못 넘은 기간은 2022-07 ~ 2023-04(약 9개월, 그 사이 최저 −7.3%)입니다. 투자 금액 대비로는 어느 날 시작했든 1년 안 최저가 최악 −17.5%였습니다(이전 비중 −21.8%, 2023-10 시작).',
 			] },
-			{ title: 'AI전략2 (BTC) · AI전략2 (ETH)와 비교', items: [
+			{ title: `${sName('ai2b')} · ${sName('ai2e')}와 비교`, items: [
 				'<b>BTC 전략보다 좋음</b>: 비슷한 낙폭에서 은 8배·OFF <b>+469% / MDD −12.1%</b> vs BTC 1배·OFF +243% / −11.7%로 같은 위험에 수익이 약 1.9배입니다. 권장 설정끼리도 은 5배·OFF +286% / −8.0% vs BTC 1배·OFF +243% / −11.7%입니다.',
 				'<b>ETH 전략과는 비슷하거나 못함</b>: 샤프는 비슷하지만(2.04 vs 2.10) 같은 낙폭(약 −8%)에서 은 5배·OFF +286%(−8.0%) vs ETH 2배·OFF +343%(−8.3%)로 ETH가 높고, 수익 곡선도 ETH가 더 고릅니다(R² 0.89 vs 0.99, 신고점 회복 최장 약 260일 vs 139일).',
 				'<b>최근에는 은이 앞섬</b>: 2026년 은 5배·OFF +104% vs ETH 2배·OFF +44% vs BTC 1배·OFF +39%. 최근 1년 +101% vs +42% vs +32%, 2년 +117% vs +99% vs +66%. 3년(+128% vs +148%) · 5년(+157% vs +245%)은 ETH가 높습니다.',
@@ -4276,7 +4287,7 @@ const STRATEGY_GUIDES = {
 		],
 	},
 	ai2e: {
-		title: 'AI전략2 (ETH_3중 추세돌파)',
+		title: sName('ai2e'),
 		tagline: 'ETHUSDT 1시간봉 전용 · 투자 금액을 1/3씩 쓰는 추세 돌파 슬리브 3개(1봉 돌파 · 켈트너24 · 켈트너48) · 롱·숏 · 200일선 근처의 추세 초입만 크게 → 낙폭이 작고 고르게 올라가는 수익 곡선',
 		tags: ['단일 종목', 'ETHUSDT', '1시간봉 전용', '롱·숏', '슬리브 3개 분산', '신호 강도별 크기', '수익 잠금 · 수익 보호 · 추적 손절', '레버리지 2배 · 복리 OFF 권장', '7년 검증'],
 		stats: [
@@ -4311,7 +4322,7 @@ const STRATEGY_GUIDES = {
 				'<b>계산</b>: 수량 = min(슬리브 금액 × (1% 또는 0.25%) ÷ N × 레버리지, 슬리브 자산 × 레버리지 ÷ 가격), 거래소 수량 단위(0.001 ETH)로 내림. 강한 신호 = 종가가 200일(4800봉) 평균과 같은 쪽이고 그 차이가 10N 미만. 슬리브 금액 = 투자 금액 ÷ 3(복리 ON: 슬리브 자산).',
 				'<b>예시</b> (투자 금액 600 USDT · 2배 → 슬리브 200 USDT, ETH 1,600 USDT · N 15): 약한 신호 200 × 0.25% ÷ 15 × 2 ≈ 0.066 ETH ≈ <b>106 USDT</b> 포지션(증거금 약 53 USDT), 손절(4N)에 걸리면 약 4 USDT(슬리브의 2%) 손실. 강한 신호는 0.267 ETH로 계산되지만 한도(200 × 2 ÷ 1,600 = 0.25 ETH ≈ <b>400 USDT</b>)로 잘립니다.',
 				'<b>그래서 크기가 신호마다 다릅니다</b>: 약한 신호는 강한 신호의 1/4 크기이고, 강한 신호는 ETH가 조용할수록 한도(슬리브 금액 × 레버리지)에 가깝게 들어갑니다. 신호가 없어 쉬는 슬리브의 몫(1/3씩)은 비어 있습니다.',
-				'<b>레버리지</b>: 레버리지는 수량 계산에 곱해지므로(AI3 알트와 다름) 레버리지를 올리면 진입 금액과 손절 손실이 그 배수만큼 커집니다. 연구 권장은 2배입니다.',
+				'<b>레버리지</b>: 레버리지는 수량 계산에 곱해지므로([알트코인] 급등 반전과 다름) 레버리지를 올리면 진입 금액과 손절 손실이 그 배수만큼 커집니다. 연구 권장은 2배입니다.',
 			] },
 			{ title: '2026-12-25 개선: 약한 신호 수익 보호', items: [
 				'<b>왜</b>: 12-23 숏(① 1봉 돌파 · 약한 신호)이 2.1N까지 이익이 났다가 수익 잠금(3N) 전에 되돌아 4N 손절까지 갔습니다. 이렇게 "벌었다가 다 돌려주고 손절"하는 거래를 줄이려고, 크기가 작은 약한 신호 거래만 2N에서 이익 일부를 지키게 했습니다. 이 규칙이면 그 숏은 1518 근처에서 소폭 이익으로 끝납니다.',
@@ -4329,7 +4340,7 @@ const STRATEGY_GUIDES = {
 				'슬리브별(각 슬리브 금액 대비, 2배·OFF): ① 1봉 돌파 +458%(1,230건) · ② 켈트너24 +250%(456건) · ③ 켈트너48 +300%(578건). 청산 이유: 수익 잠금 청산 809건 · ATR 손절 785건 · 수익 보호 청산 288건 · 추적 손절 258건 · 목표 익절 124건. 최고 거래 +14.6%, 최악 −2.9%(투자 금액 대비).',
 				'최근 구간만 새로 시작했다면(2배·OFF, 12-25까지): 1년 +35%(MDD −11.7%), 2년 +97%(MDD −13.1%), 3년 +144%(MDD −10.6%), 5년 +248%(MDD −12.4%). 시작 금액이 작은 구간이라 같은 손실도 낙폭 %가 커집니다.',
 			] },
-			{ title: 'AI전략2 (BTC_50일선 추세돌파)와 비교 (12-18 연구 · 원래 규칙 기준)', items: [
+			{ title: `${sName('ai2b')}와 비교 (12-18 연구 · 원래 규칙 기준)`, items: [
 				'<b>권장 설정끼리</b>: ETH 2배·OFF <b>+343% / MDD −8.3%</b> vs BTC 1배·OFF +243% / −11.7%. 복리 ON: ETH 2배 <b>+2,112% / −16.1%</b> vs BTC 1배 +504% / −18.6%. 수익은 더 높고 낙폭은 더 작습니다.',
 				'<b>같은 낙폭이면</b>: MDD −11% 안팎에서 ETH 3배·OFF +514%(−11.1%) vs BTC 1배·OFF +243%(−11.7%) — 같은 위험에 수익이 약 2배입니다. 수익 ÷ MDD도 ETH 41배(2배·OFF) vs BTC 21배(1배·OFF)입니다.',
 				'<b>같은 레버리지끼리는</b> ETH가 진입 크기가 작아(세 슬리브로 나눔) 수익이 낮습니다: 2배·OFF ETH +343% vs BTC +490%(대신 MDD −8.3% vs −19.8%). 그래서 ETH는 <b>2배</b>를 권장합니다.',
@@ -4358,7 +4369,7 @@ const STRATEGY_GUIDES = {
 		],
 	},
 	ai2b: {
-		title: 'AI전략2 (BTC_50일선 추세돌파)',
+		title: sName('ai2b'),
 		tagline: 'BTCUSDT 1시간봉 전용 · 50일선 위는 롱만 / 아래는 숏만 · 3봉 돌파 진입 · 주말 진입 없음 · 150일선 근처의 추세 초입(강한 신호)만 크게, 나머지는 작게 → 고르게 올라가는 수익 곡선',
 		tags: ['단일 종목', 'BTCUSDT', '1시간봉 전용', '롱·숏', '신호 강도별 크기', '수익 잠금 손절', '레버리지 1배 · 복리 ON 권장', '7년 검증'],
 		stats: [
@@ -4445,7 +4456,7 @@ const STRATEGY_GUIDES = {
 				'<b>익절 · 손절 · 시간</b>: 익절 = 진입가 × (1 + 0.4 × D), 급락 폭의 40%만 되돌리면 팝니다(거래소 익절 주문, <b>반등 목표 익절</b>). 손절 = 진입가 × (1 − 2 × D)(거래소 손절 주문, <b>급락 손절</b>). 한 1분봉 안에서 둘 다 닿으면 손절로 계산합니다(보수적). 진입 봉을 포함해 60번째 봉 마감까지 못 닿으면 시장가로 <b>60분 시간 청산</b>.',
 				'<b>손절 뒤 24시간 쉬기</b>: 어느 종목이든 손절이 나면 그 봉 마감부터 24시간 동안 두 종목 모두 새로 진입하지 않습니다. 손절은 대부분 하락이 하루 넘게 이어지는 폭락장에서 나오므로, 연달아 손절하는 것을 막습니다(이 규칙으로 MDD가 거의 절반이 됨).',
 				'<b>크기</b>: 종목당 주문 금액 = 투자 금액(복리 ON: 평가 자산) × 50% × 레버리지 배수. 두 종목이 함께 들어가면 투자 금액 × 배수입니다. 거래소 레버리지는 강제청산 가격이 손절 거리의 2배보다 멀도록 floor(1 ÷ (4 × D)), 1 ~ 10배로 정하고 격리 마진을 씁니다(D가 5%면 5배).',
-				'<b>다른 전략과 겹치면 건너뜀 (실거래)</b>: AI3 알트 · AI 내멋대로 V1 등 다른 실행 중인 전략이 XRP · SOL을 들고 있거나 주문하는 중이면 그 종목 신호는 건너뜁니다(바이낸스는 한 종목에 포지션이 하나). 실거래 VS 시뮬레이션 비교에는 그대로 반영됩니다.',
+				'<b>다른 전략과 겹치면 건너뜀 (실거래)</b>: [알트코인] 급등 반전 · AI 내멋대로 V1 등 다른 실행 중인 전략이 XRP · SOL을 들고 있거나 주문하는 중이면 그 종목 신호는 건너뜁니다(바이낸스는 한 종목에 포지션이 하나). 실거래 VS 시뮬레이션 비교에는 그대로 반영됩니다.',
 			] },
 			{ title: '6년 결과 (수수료 0.05% · 펀딩비 미반영)', paras: [
 				'<table style="border-collapse:collapse;margin:6px 0 10px;font-size:13px"><tr><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">레버리지(주문 금액 배수)</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">복리 OFF (MDD 투자금 대비 / 고점 대비)</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">학습 / 검증</th></tr>'
@@ -4491,7 +4502,7 @@ const STRATEGY_GUIDES = {
 			['승률 · 손익비', '32.4% · 2.29'],
 			['거래 수', '월 약 9건 (717건)'],
 		],
-		lead: '바이낸스 USDT 무기한 선물 1시간봉 6.5년(2020-06-01 ~ 2026-12-15, 상장폐지 종목 포함, 수수료 0.05%, 실제 펀딩비) 기준 1배·복리 OFF <b>+243% (연 +37%)</b>, MDD는 투자금 대비 <b>−28.1%</b>(평가 자산 고점 대비 −15.8%)입니다. 2020년 하반기는 데이터 시작 시점 때문에 거래가 없어 실제 거래 기간은 2021 ~ 2026년 6년입니다. 한 종목을 사고파는 다른 전략과 달리, 매일 바뀌는 대형 코인 16종목 중 큰 추세가 시작된 종목을 골라 오래 들고 가는 포트폴리오입니다. 단독으로는 다른 전략보다 낙폭이 크지만 AI전략2 (ETH)와 수익 나는 날이 달라(일간 상관 0.26) 함께 쓰면 전체 성과가 좋아집니다.',
+		lead: '바이낸스 USDT 무기한 선물 1시간봉 6.5년(2020-06-01 ~ 2026-12-15, 상장폐지 종목 포함, 수수료 0.05%, 실제 펀딩비) 기준 1배·복리 OFF <b>+243% (연 +37%)</b>, MDD는 투자금 대비 <b>−28.1%</b>(평가 자산 고점 대비 −15.8%)입니다. 2020년 하반기는 데이터 시작 시점 때문에 거래가 없어 실제 거래 기간은 2021 ~ 2026년 6년입니다. 한 종목을 사고파는 다른 전략과 달리, 매일 바뀌는 대형 코인 16종목 중 큰 추세가 시작된 종목을 골라 오래 들고 가는 포트폴리오입니다. 단독으로는 다른 전략보다 낙폭이 크지만 [ETH] 3중 추세돌파와 수익 나는 날이 달라(일간 상관 0.26) 함께 쓰면 전체 성과가 좋아집니다.',
 		sections: [
 			{ title: '왜 이 전략인가 (연구에서 살아남은 것)', items: [
 				'<b>코인에서 가장 꾸준한 것은 추세</b>: 6.5년 데이터를 학습(2020-06 ~ 2023) · 검증(2024 ~ 2026) 기간으로 나눠 단면 모멘텀(많이 오른 알트 사기) · 되돌림 · 저변동 · 신규 상장 숏 · 펀딩비 정산 전후 · 시간대 · 변동성 돌파 · 급락 반등 등 20가지가 넘는 아이디어를 시험했습니다. 대부분 검증 기간에 무너지거나(변동성 돌파 샤프 1.8 → 0.9), 숏 쪽은 펀딩비 · 급등 때문에 실제로는 손실이었고, 펀딩비 정산 직후 숏은 1분 안에 움직임의 절반이 끝나 프로그램이 잡을 수 없었습니다. <b>두 기간 모두 살아남은 것은 대형 코인의 신고가 돌파 + 넓은 추적 손절</b>(시계열 추세)뿐이었고, 학술 연구에서도 코인은 시계열 모멘텀의 근거가 가장 강합니다.',
@@ -4526,10 +4537,10 @@ const STRATEGY_GUIDES = {
 				'<b>상장폐지 종목 포함</b>: 그날 기준 거래대금 순위로 종목을 골라, 지금은 없어진 종목도 그때 순위에 들었다면 연구에 포함했습니다(살아남은 종목만 보는 착시 없음).',
 				'<b>시도했지만 뺀 것</b>: 수익 잠금 · 일부 익절 · 하락장 숏 · 여러 돌파 기간 섞기 · 급락 반등 매수 · BTC/ETH 저점 매수 · 총 노출 상한은 개선이 없거나 나빠졌습니다. EMA를 짧은 창(2000봉)으로 계산하면 2024년이 +63% → +26%로 달라져, 충분히 긴 6000봉 창을 씁니다.',
 			] },
-			{ title: 'AI전략2 (ETH)와 함께 쓰기', items: [
+			{ title: `${sName('ai2e')}와 함께 쓰기`, items: [
 				'<b>수익 나는 날이 다름</b>: 일간 상관 0.26(주간 0.35, 월간 0.27). 79개월 중 V1 손실 달 32 · ETH 전략 손실 달 26 · 둘 다 손실인 달 15.',
 				'<b>섞으면</b>: 같은 금액을 ETH 75% + V1 25%로 나누면 연 +26.2% · 샤프 1.98 · MDD −8.7%로, ETH 전략만(연 +22.8% · 샤프 1.74 · −8.4%)보다 수익과 샤프가 좋아지고 낙폭은 거의 같습니다(2024년 이후 75/25: 연 +28.1% · 샤프 2.09). 단독 MDD(투자금 대비 −28%)가 크므로 포트폴리오의 일부로 쓰는 것을 권장합니다.',
-				'<b>ETH 종목</b>: 실거래에서 AI전략2 (ETH)가 실행 중이면 ETHUSDT는 그 전략이 쓰므로, V1은 ETH 신호를 건너뛰고 다음 순위 종목으로 들어갑니다(바이낸스는 한 종목에 포지션이 하나뿐). 실거래 VS 시뮬레이션 비교에는 반영됩니다.',
+				'<b>ETH 종목</b>: 실거래에서 ' + sName('ai2e') + '가 실행 중이면 ETHUSDT는 그 전략이 쓰므로, V1은 ETH 신호를 건너뛰고 다음 순위 종목으로 들어갑니다(바이낸스는 한 종목에 포지션이 하나뿐). 실거래 VS 시뮬레이션 비교에는 반영됩니다.',
 			] },
 			{ title: '주의할 점', items: [
 				'<b>낙폭</b>: 수익을 쌓은 뒤 크게 되돌려 주는 구간이 있습니다(대부분 들고 있던 포지션의 수익을 돌려주는 것). 해마다 투자금 대비 −11 ~ −23% 낙폭이 있었습니다.',
@@ -4606,7 +4617,7 @@ const STRATEGY_GUIDES = {
 		],
 	},
 	ai3alt: {
-		title: 'AI3 (알트코인 급등 반전 · 롱숏 · 최대 5종목)',
+		title: sName('ai3alt'),
 		tagline: '바이낸스 USDT 무기한 선물 알트 · 1시간봉 전용 · 매시간 거래대금 1~50위 감시 · 숏 2종 + 롱 2종 · 거래당 손절 위험 1.7%(숏② P4 0.567%) · 손실은 짧게(WS4 조기 손절 · 1/3 익절) · 이익은 크게(M3 본전 잠금) · 쏠리면 쉼(M3 쏠림 필터) · 잃는 중 · BTC 급변 때는 작게 · 주문 흐름 · 롱숏 비율로 크기 조절(v36) · 최대 5종목 · 5년 매년 +114% 이상 · 매년 MDD 투자 금액 대비 −12% 이내(1배·복리 OFF · 펀딩비 포함)',
 		tags: [
 			'다종목 포트폴리오',
@@ -4631,7 +4642,7 @@ const STRATEGY_GUIDES = {
 			['플러스인 달', '55 / 60 (92%)'],
 			['7년 MDD (2020~2026 · 투자 금액 대비 · 2021년 알트 대폭등장 포함)', '−16.9%', 'negative'],
 		],
-		lead: 'AI3 개정판은 <b>알트코인 급등락 추세추종 V1.2보다 매년 수익이 고르고 낙폭이 작게</b> 다시 찾은 전략입니다. 처음 AI3는 연 +170% 이상이었지만 2025년 MDD가 −85%까지 커졌습니다. 개정판은 <b>거래마다 손절에 걸려도 투자 금액의 1.5%만 잃도록 포지션 크기를 정하고</b>, 급등 윗꼬리 반전 숏에 V1.2의 강한 계열(롱 M2 · 숏 P)을 BTC 국면에 맞춰 더했습니다. 상장폐지 종목까지 포함한 <b>알트 659종목의 1시간봉</b>으로 각 해를 따로 새로 시작해 시험했고, 넓은 탐색 3,000가지를 포함한 수천 가지 조합 중 고른 결과입니다. <b>2026-12-23 개정(v32)</b>: 숏② P4(급등 후 붕괴)는 작은 수익이 여러 번 · 큰 손실이 가끔인 계열이라(승률 81% · 5년 수익 기여 +11%) <b>P4만 거래당 위험을 0.5%로</b> 줄였습니다. 5년 수익은 +738 → +716%(펀딩비 포함)로 조금 줄고, 2020~2026 7년 MDD는 고점 대비 −61 → −50%로 줄었습니다. <b>2026-12-26 개정(v33) — 손실은 짧게 · 이익은 크게</b>: 실거래에서 승률은 높지만 이익은 작고(롱① M3가 2×ATR 오른 뒤 진입가 + 0.5×ATR 수익 잠금에 자주 걸림) 손실은 큰(숏① WS4가 처음부터 불리한 거래도 손절 2×ATR까지 버팀) 모습을 보고, <b>WS4 조기 손절</b>(수익 잠금 전 봉 마감가가 진입가보다 1×ATR 넘게 불리하면 그 봉에 청산)과 <b>M3 본전 잠금</b>(2×ATR 유리해지면 손절을 진입가로 옮겨 6×ATR 목표까지 더 가게 함)을 넣었습니다. 5년(펀딩비 포함) 평균 수익 거래 +0.84 → <b>+1.03%</b>, 평균 손실 거래 −1.13 → <b>−0.82%</b>(투자 금액 대비), 수익 +716 → <b>+811%</b>, 7년 MDD 고점 대비 −50 → <b>−42%</b>. 승률은 64 → 52%로 내려가는데, 본전 손절이 수수료만큼 작은 손실로 세어지기 때문입니다. <b>2026-12-26 개정(v34) — 쏠릴 때는 쉬기</b>: v33의 큰 낙폭은 대부분 롱① M3가 짧은 기간에 여러 종목에서 한꺼번에 진입해 줄줄이 손절된 때였습니다(2021-02 ~ 08 M3 손익 −35%, 2026-09-28 ~ 10-05 M3 24건 중 14건 손절). 그래서 <b>직전 24시간 감시 종목에서 M3 신호가 10건 이상 나왔으면 M3 진입을 쉬고(쏠림 필터)</b>, <b>M3는 동시에 최대 3종목</b>까지만 듭니다. 5년(펀딩비 포함) MDD 투자 금액 대비 −29.8 → <b>−23.9%</b>(고점 대비 −14.4 → −13.4%), 가장 나쁜 달 −14.1 → <b>−11.4%</b>, 7년 MDD 고점 대비 −42 → <b>−29%</b>이고, 수익은 +811 → +799%로 거의 같습니다. <b>2026-12-27 개정(v35) — 잃는 중이거나 BTC가 거칠 때는 작게</b>: v34의 5년 MDD(투자 금액 대비 −23.9%)는 신호를 10%씩 다르게 뺀 9가지 경로 중 가장 좋은 값이었고(9가지 평균 −27.4%, 가장 나쁜 경로 −37.8%), 계열 한도 · 손실 뒤 쉬기 같은 진입 규칙을 더 바꾸는 것은 효과가 없거나 나빴습니다. 그래서 신호와 청산은 그대로 두고 <b>진입 크기만</b> 두 가지로 줄입니다: ① <b>낙폭</b> — 봉 마감 평가 자산이 그동안의 최고값보다 투자 금액의 4% 넘게 줄었으면 줄어든 만큼 작게(12% 이상이면 0.6배), ② <b>BTC 변동성</b> — BTC 1시간봉의 72시간 변동성이 30일 평균의 1.6배를 넘으면 절반. 5년(펀딩비 포함) MDD 투자 금액 대비 −23.9 → <b>−17.5%</b>(고점 대비 −13.4 → −10.0%), 가장 나쁜 달 −11.4 → <b>−7.2%</b>, 9가지 경로 평균 MDD −27.4 → <b>−20.5%</b>, 7년 MDD 고점 대비 −29 → <b>−22%</b>이고, 대신 수익은 +799 → <b>+689%</b>로 줄었습니다. <b>2026-12-27 개정(v36) — 수익은 지키고 MDD만 줄이기</b>: v35는 MDD를 줄였지만 수익도 줄었습니다. 그래서 신호와 청산 규칙은 그대로 두고, <b>신호마다 그 순간의 주문 흐름과 롱숏 쏠림을 보고 크기를 나눴습니다</b>: ① <b>주문 흐름</b> — 판단 봉에서 시장가 매수가 약한 M3 · M4 돌파와 현물 거래가 거의 없는(선물만 과열된) 알트의 WS4 숏은 작게, 24시간 거래대금 상위 7%인 M3는 크게, ② <b>롱숏 쏠림의 반대편</b> — 바이낸스 전체 계정 롱숏 비율이 1 이상(롱 계정이 더 많음)이면 M3 · M4 롱을, 1 미만이면 WS4 숏을 절반으로, 상위 트레이더 포지션이 전체 계정보다 덜 롱이면 M3를 절반으로, 미결제약정이 1시간에 11.3% 넘게 늘어난 WS4 숏은 1.3배로. 또 ③ <b>WS4는 1×ATR 유리해지면 수량의 1/3을 먼저 익절</b>하고, ④ 거래당 위험 1.5 → <b>1.7%</b>(종목 상한 × 1.5), 낙폭 배수 4 → 12% · 0.6배를 <b>6 → 16% · 0.3배</b>로 바꿨습니다. 5년(펀딩비 포함) 수익 +689 → <b>+849%</b>(v34 +799%보다 높음), MDD 투자 금액 대비 −17.5 → <b>−11.9%</b>(고점 대비 −10.0 → −8.1%), 가장 나쁜 달 −7.2 → <b>−6.0%</b>, 플러스인 달 50 → <b>55</b>/60, 7년 MDD 투자 금액 대비 −22.6 → <b>−16.9%</b>입니다. 5종목 · 1배 · 복리 OFF · 수수료 0.05% · 실제 펀딩비 기준 <b>매년 +115 ~ +217%, 매년 MDD 투자 금액 대비 −10 ~ −12%</b>입니다.',
+		lead: '[알트코인] 급등 반전(예전 이름 AI3) 개정판은 <b>알트코인 급등락 추세추종 V1.2보다 매년 수익이 고르고 낙폭이 작게</b> 다시 찾은 전략입니다. 처음 AI3는 연 +170% 이상이었지만 2025년 MDD가 −85%까지 커졌습니다. 개정판은 <b>거래마다 손절에 걸려도 투자 금액의 1.5%만 잃도록 포지션 크기를 정하고</b>, 급등 윗꼬리 반전 숏에 V1.2의 강한 계열(롱 M2 · 숏 P)을 BTC 국면에 맞춰 더했습니다. 상장폐지 종목까지 포함한 <b>알트 659종목의 1시간봉</b>으로 각 해를 따로 새로 시작해 시험했고, 넓은 탐색 3,000가지를 포함한 수천 가지 조합 중 고른 결과입니다. <b>2026-12-23 개정(v32)</b>: 숏② P4(급등 후 붕괴)는 작은 수익이 여러 번 · 큰 손실이 가끔인 계열이라(승률 81% · 5년 수익 기여 +11%) <b>P4만 거래당 위험을 0.5%로</b> 줄였습니다. 5년 수익은 +738 → +716%(펀딩비 포함)로 조금 줄고, 2020~2026 7년 MDD는 고점 대비 −61 → −50%로 줄었습니다. <b>2026-12-26 개정(v33) — 손실은 짧게 · 이익은 크게</b>: 실거래에서 승률은 높지만 이익은 작고(롱① M3가 2×ATR 오른 뒤 진입가 + 0.5×ATR 수익 잠금에 자주 걸림) 손실은 큰(숏① WS4가 처음부터 불리한 거래도 손절 2×ATR까지 버팀) 모습을 보고, <b>WS4 조기 손절</b>(수익 잠금 전 봉 마감가가 진입가보다 1×ATR 넘게 불리하면 그 봉에 청산)과 <b>M3 본전 잠금</b>(2×ATR 유리해지면 손절을 진입가로 옮겨 6×ATR 목표까지 더 가게 함)을 넣었습니다. 5년(펀딩비 포함) 평균 수익 거래 +0.84 → <b>+1.03%</b>, 평균 손실 거래 −1.13 → <b>−0.82%</b>(투자 금액 대비), 수익 +716 → <b>+811%</b>, 7년 MDD 고점 대비 −50 → <b>−42%</b>. 승률은 64 → 52%로 내려가는데, 본전 손절이 수수료만큼 작은 손실로 세어지기 때문입니다. <b>2026-12-26 개정(v34) — 쏠릴 때는 쉬기</b>: v33의 큰 낙폭은 대부분 롱① M3가 짧은 기간에 여러 종목에서 한꺼번에 진입해 줄줄이 손절된 때였습니다(2021-02 ~ 08 M3 손익 −35%, 2026-09-28 ~ 10-05 M3 24건 중 14건 손절). 그래서 <b>직전 24시간 감시 종목에서 M3 신호가 10건 이상 나왔으면 M3 진입을 쉬고(쏠림 필터)</b>, <b>M3는 동시에 최대 3종목</b>까지만 듭니다. 5년(펀딩비 포함) MDD 투자 금액 대비 −29.8 → <b>−23.9%</b>(고점 대비 −14.4 → −13.4%), 가장 나쁜 달 −14.1 → <b>−11.4%</b>, 7년 MDD 고점 대비 −42 → <b>−29%</b>이고, 수익은 +811 → +799%로 거의 같습니다. <b>2026-12-27 개정(v35) — 잃는 중이거나 BTC가 거칠 때는 작게</b>: v34의 5년 MDD(투자 금액 대비 −23.9%)는 신호를 10%씩 다르게 뺀 9가지 경로 중 가장 좋은 값이었고(9가지 평균 −27.4%, 가장 나쁜 경로 −37.8%), 계열 한도 · 손실 뒤 쉬기 같은 진입 규칙을 더 바꾸는 것은 효과가 없거나 나빴습니다. 그래서 신호와 청산은 그대로 두고 <b>진입 크기만</b> 두 가지로 줄입니다: ① <b>낙폭</b> — 봉 마감 평가 자산이 그동안의 최고값보다 투자 금액의 4% 넘게 줄었으면 줄어든 만큼 작게(12% 이상이면 0.6배), ② <b>BTC 변동성</b> — BTC 1시간봉의 72시간 변동성이 30일 평균의 1.6배를 넘으면 절반. 5년(펀딩비 포함) MDD 투자 금액 대비 −23.9 → <b>−17.5%</b>(고점 대비 −13.4 → −10.0%), 가장 나쁜 달 −11.4 → <b>−7.2%</b>, 9가지 경로 평균 MDD −27.4 → <b>−20.5%</b>, 7년 MDD 고점 대비 −29 → <b>−22%</b>이고, 대신 수익은 +799 → <b>+689%</b>로 줄었습니다. <b>2026-12-27 개정(v36) — 수익은 지키고 MDD만 줄이기</b>: v35는 MDD를 줄였지만 수익도 줄었습니다. 그래서 신호와 청산 규칙은 그대로 두고, <b>신호마다 그 순간의 주문 흐름과 롱숏 쏠림을 보고 크기를 나눴습니다</b>: ① <b>주문 흐름</b> — 판단 봉에서 시장가 매수가 약한 M3 · M4 돌파와 현물 거래가 거의 없는(선물만 과열된) 알트의 WS4 숏은 작게, 24시간 거래대금 상위 7%인 M3는 크게, ② <b>롱숏 쏠림의 반대편</b> — 바이낸스 전체 계정 롱숏 비율이 1 이상(롱 계정이 더 많음)이면 M3 · M4 롱을, 1 미만이면 WS4 숏을 절반으로, 상위 트레이더 포지션이 전체 계정보다 덜 롱이면 M3를 절반으로, 미결제약정이 1시간에 11.3% 넘게 늘어난 WS4 숏은 1.3배로. 또 ③ <b>WS4는 1×ATR 유리해지면 수량의 1/3을 먼저 익절</b>하고, ④ 거래당 위험 1.5 → <b>1.7%</b>(종목 상한 × 1.5), 낙폭 배수 4 → 12% · 0.6배를 <b>6 → 16% · 0.3배</b>로 바꿨습니다. 5년(펀딩비 포함) 수익 +689 → <b>+849%</b>(v34 +799%보다 높음), MDD 투자 금액 대비 −17.5 → <b>−11.9%</b>(고점 대비 −10.0 → −8.1%), 가장 나쁜 달 −7.2 → <b>−6.0%</b>, 플러스인 달 50 → <b>55</b>/60, 7년 MDD 투자 금액 대비 −22.6 → <b>−16.9%</b>입니다. 5종목 · 1배 · 복리 OFF · 수수료 0.05% · 실제 펀딩비 기준 <b>매년 +115 ~ +217%, 매년 MDD 투자 금액 대비 −10 ~ −12%</b>입니다.',
 		sections: [
 			{
 				title: '핵심 아이디어',
@@ -4656,7 +4667,7 @@ const STRATEGY_GUIDES = {
 					'<b>자금</b>: 최대 <b>5종목</b>(1~5 선택). 종목당 포지션 = min(투자 금액 ÷ 종목 수 × 1.5 × 레버리지, 투자 금액 × 1.7%(P4 0.567%) ÷ (손절 배수 × ATR ÷ 가격)) — 복리 ON이면 투자 금액 대신 직전 평가 자산. 격리 마진, 남은 현금 한도 안에서만(v35까지는 상한 × 1, 위험 1.5% · P4 0.5%).',
 					'<b>진입 크기 조절</b>(v35): 위 포지션 금액에 <b>낙폭 배수 × BTC 변동성 배수</b>를 곱합니다(남은 현금 한도로 자른 뒤). <b>낙폭 배수</b>: 신호 봉 마감 때 평가 자산(투자 금액 + 실현 손익 + 그 봉 종가 기준 미실현 손익)이 그동안 봉 마감 평가 자산의 최고값보다 줄어든 비율 (투자 금액 대비 · 복리 ON이면 최고값 대비)이 <b>6% 이하면 ×1, 16% 이상이면 ×0.3</b>, 사이는 직선(11%면 ×0.65 · v35는 4% → 12% · ×0.6). <b>BTC 변동성 배수</b>: BTCUSDT 1시간봉 로그 수익률 72개의 표준편차가 그 값의 최근 720봉(30일) 평균의 <b>1.6배를 넘으면 ×0.5</b>(BTC 봉이 빠졌거나 기록이 모자라면 ×1). 새 진입 크기에만 쓰고 신호 · 청산 · 이미 연 포지션은 그대로입니다. 최고값은 첫 판단 봉부터 셉니다(실거래는 v35로 처음 판단한 봉부터, 재시작해도 이어감). 실거래 중 투자 금액이나 복리 설정을 바꾸면 그때의 낙폭 비율은 그대로 두고 최고값을 새 설정에 맞춥니다.',
 					'<b>신호 크기 배수</b>(v36): 위 크기에 판단 봉 마감 기준으로 아래 배수를 차례로 곱합니다(자료가 없으면 그 규칙만 건너뜀). <b>숏① WS4</b> — 현물 비중(신호 봉까지 3봉 현물 거래대금 ÷ 선물 거래대금, 현물 짝이 없으면 0) <b>6.8% 미만 ×0.25</b> · 전체 계정 롱숏 비율 <b>1 미만 ×0.5</b> · 미결제약정 1시간 <b>+11.3% 이상 ×1.3</b>. <b>롱① M3</b> — 판단 봉 시장가 매수 비율(시장가 매수 거래대금 ÷ 거래대금) <b>50.9% 미만 ×0.25</b> · 현물 비중이 그 시각 감시 종목 중 <b>위쪽 절반 ×0.5</b> · 24시간 거래대금이 감시 종목 중 <b>상위 7% ×1.5</b> · 전체 계정 롱숏 비율 <b>1 이상 ×0.5</b> · 상위 트레이더 포지션 롱숏 ÷ 전체 계정 롱숏 <b>1 미만 ×0.5</b>. <b>롱② M4</b> — 시장가 매수 비율 <b>51.55% 미만 ×0.5</b> · 전체 계정 롱숏 비율 <b>1 이상 ×0.5</b>. 숏② P4는 배수 없음. 롱숏 비율 · 미결제약정은 바이낸스 선물 공개 5분 통계의 <b>판단 봉 마감 5분 전(hh:55)</b> 값이고, 미결제약정 변화는 그 값 ÷ 1시간 전 값 − 1입니다. 현물 짝은 선물 이름에서 1000 · 1000000 · 1M 접두사를 뗀 이름부터 찾습니다. 시뮬레이터는 현물 1시간봉(바이낸스 현물 공개 API)과 5분 통계(data.binance.vision 일별 파일 — 진입을 판단한 날짜만, 파일이 아직 없는 최근 3일은 선물 공개 API)를 받아 계산하고, 실거래는 매 정시 직후 진입할 종목만 받습니다. 공개 5분 통계는 2021-12 무렵부터 있어 그 전에는 롱숏 · 미결제약정 규칙 없이 계산합니다.',
-					'<b>다른 전략과 함께</b>: 실거래에서 다른 전략(V1.x 등)이 가진 종목은 후보에서 빼고 다음 순위 종목으로 진입합니다(시뮬레이터는 AI3 하나만 계산하므로 이때는 달라질 수 있음).',
+					'<b>다른 전략과 함께</b>: 실거래에서 다른 전략(V1.x 등)이 가진 종목은 후보에서 빼고 다음 순위 종목으로 진입합니다(시뮬레이터는 이 전략 하나만 계산하므로 이때는 달라질 수 있음).',
 				],
 			},
 			{ title: '진입 금액 기준 (포지션 크기는 이렇게 정합니다)', items: [
@@ -5093,7 +5104,7 @@ const STRATEGY_GUIDES = {
 		],
 	},
 	ai2k: {
-		title: 'AI전략2 (KORU_서울세션스위칭)',
+		title: sName('ai2k'),
 		tagline: 'KORUUSDT 1시간봉 전용 · 한국장 숏 · 장외 시간 롱 · 미국장 추세 + F8(주말 2배 · R15 · R08 · 펀딩 보호) · 두 칸 · 복리 OFF 권장',
 		tags: ['단일 종목', 'KORUUSDT', '1시간봉 전용', '롱·숏', '두 칸 (최대 2배 노출)', '서울·뉴욕 시간'],
 		stats: [['수익률 (1배·OFF)', '+702%', 'positive'], ['MDD (자산 고점 대비)', '-17.1%', 'negative'], ['투자 금액 대비 최대 낙폭', '-41.1%', 'negative'], ['승률', '62%'], ['거래 수', '585건'], ['복리 ON', '+50,162% / -35.3%']],
@@ -5188,7 +5199,7 @@ const STRATEGY_GUIDES = {
 		],
 	},
 	ai2v3: {
-		title: 'AI전략2 V3 (SOXL_V2 2칸 + AI1 2칸)',
+		title: sName('ai2v3'),
 		tagline: 'SOXLUSDT 1시간봉 전용 · V2 두 칸(합의 · 초반)에 AI전략1 두 칸(슈퍼트렌드 · MACD)을 더해 달마다 고르게 · 초반 칸은 이동평균 방향이 자주 바뀌는 다툼 구간에서만 진입 · AI1 칸은 50시간 이동평균 방향으로만 진입 · 숏을 닫는 봉에 바로 롱 반전 · 복리 OFF 권장',
 		tags: ['단일 종목', 'SOXLUSDT', '1시간봉 전용', '롱·숏', '네 칸(슬리브)', '다툼 구간 초반', '숏 청산 → 롱 반전', 'AI1 추세 방향만', 'AI1 손절 프로그램 감시', '주말 진입 없음(V2 칸)'],
 		stats: [['수익률 (1배·OFF)', '+171%', 'positive'], ['MDD (자산 고점 대비)', '-12.3%', 'negative'], ['투자 금액 대비 최대 낙폭', '-16.9%', 'negative'], ['승률', '59%'], ['거래 수', '366건'], ['하루 손익 흔들림', '2.97% (V2 4.16%)']],
