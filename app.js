@@ -25,7 +25,7 @@ const RECOMMENDED = {
 	aiv1: { leverage: 1, compound: false, why: '6.5년 연구(2020-06~2026-12, 상장폐지 종목 포함): 1배·복리 OFF +243% (연 +37%) · MDD 투자금 대비 −28.1% · 고점 대비 −15.8% · 학습 연 36% / 검증 연 38% · 2배는 투자금 대비 MDD −56% · 투자 금액 600 USDT 이상 권장(최소 주문 금액)' },
 	aiv1p: { leverage: 1, compound: false, why: '6.5년 연구(2020-06~2026-12, 상장폐지 종목 포함): 1배·복리 OFF +200% (연 +31%) · MDD 투자금 대비 −16.0% · 고점 대비 −8.2% · 샤프 1.76 (V1 1.39) · 2배는 투자금 대비 MDD −32% · 1배는 투자 금액 700 USDT 이상, 300 ~ 500 USDT면 2배 권장(최소 주문 금액)' },
 	aiscalp: { leverage: 1, compound: false, why: '6년 연구(2021-01 ~ 2026-12, 1분봉): 1배·복리 OFF +180.8% · 승률 82.7% (404건) · MDD 투자금 대비 −20.9% · 고점 대비 −12.4% · 학습 +146.7% / 검증 +34.1% · 2배는 투자금 대비 MDD −41.7%' },
-	aixag: { leverage: 5, compound: false, why: '7년 연구: 5배·복리 OFF +286% (MDD −8.0%, 샤프 2.04, 2026-12-29 비중 개정) · 8개 슬리브가 투자 금액을 비중대로 나눠 쓰므로 5배여도 슬리브마다 자기 몫 × 5배까지만 · 복리 ON은 낙폭이 커짐(3배 ON MDD −18%) · 투자 금액 × 레버리지 2,000 USDT 이상 권장(최소 주문 금액)' },
+	aixag: { leverage: 5, compound: false, why: '7년 연구: 5배·복리 OFF +236% (MDD −5.8%, 샤프 2.23, [XAG]_1.1 2027-01-01) · 8개 슬리브가 투자 금액을 비중대로 나눠 쓰므로 5배여도 슬리브마다 자기 몫 × 5배까지만 · 복리 ON은 낙폭이 커짐(3배 ON MDD −7.6% · 5배 ON −19%) · 투자 금액 × 레버리지 2,000 USDT 이상 권장(최소 주문 금액)' },
 };
 const RECOMMENDED_DEFAULT = { leverage: 1, compound: false, why: '연구 기준 1배 · 복리 OFF' };
 function applyRecommended(strategy) {
@@ -740,7 +740,7 @@ const STRATEGY_NAMES = {
 	ai2v3: ['SOXL', '1.0', 'SOXL_V2 2칸 + AI1 2칸'],
 	ai2b: ['BTC', '1.0', '50일선 추세돌파'],
 	ai2e: ['ETH', '1.1', '4중 추세돌파'],
-	aixag: ['XAG', '1.0', '8중 세션'],
+	aixag: ['XAG', '1.1', '8중 세션'],
 	ai3alt: ['알트코인', '1.0', '급등 반전 · 롱숏 · 최대 {slots}종목'],
 };
 const sName = (s, slots) => { const m = STRATEGY_NAMES[s]; return m ? `[${m[0]}]_${m[1]}_${m[2].replace('{slots}', slots || 5)}` : s; };
@@ -756,6 +756,14 @@ const XAG_SLEEVES = [
 	{ name: '뉴욕장 되돌림', kind: 'ov', at: 22, win: 9, k: 2, trend: 480, stop: 5, takeProfit: 1, lockAt: 0, lockStop: 0, trail: 0, stale: 12, risk: 1, minVol: 0, weight: .15 },
 ];
 const XAG_WARM = Math.max(XAG_COMMON.emaWin + 1, 480 + 1, 72 + 1);
+// [XAG]_1.1 (2027-01-01): 추세 칸 3개(kc · dc)만 — 7년 연구 5배 · OFF +288% → +239%, MDD 투자 금액 대비 −18.3 → −12.1% (잔고 대비 −8.0 → −5.8%)
+//  겹침 줄이기: 추세 칸이 진입할 때 다른 추세 칸이 같은 방향 포지션을 n개 들고 있으면 위험% × XAG_OVERLAP[min(n, 2)] (첫 번째 1 · 두 번째부터 0.5)
+//   봉마다 모든 칸의 청산 · 손절 갱신을 먼저 하고 칸 순서대로 진입 (같은 봉에 앞 칸이 먼저 진입했으면 그것도 셈)
+//  분할 익절: 진입 종가 ± 3N 에 닿으면 그때 수량의 1/3 을 팔고 나머지는 그대로 (봉 안: 손절 먼저 → 분할 → 전량 목표) — strategies.py XAG_OVERLAP · XAG_PART 와 같은 값
+const XAG_TREND_KINDS = ['kc', 'dc'];
+const XAG_OVERLAP = [1, .5, .5];
+const XAG_PART = { at: 3, frac: 1 / 3, minNotional: 5 }; // 1/3 × 분할 가격 < 5 USDT(바이낸스 최소 주문 금액)면 분할 없이 그대로
+const xagOverlapFac = n => XAG_OVERLAP[Math.min(n, XAG_OVERLAP.length - 1)];
 const XAG_BN_START = 1767780000000; // 바이낸스 XAGUSDT 첫 1시간봉 (2026-01-07 10:00 UTC) — 그 전은 xag_hist.js (histdata 현물 1시간봉)
 const XAG_FUND_MEAN = .0000813;     // 바이낸스 이전 구간 펀딩 가정: 4시간마다 +0.00813% (2026 바이낸스 실제 평균, 연구와 같음)
 const xagDay = t => Math.floor(t / 86400000);
@@ -855,56 +863,78 @@ function xagManage(side, stop, x, ext, close, barTime, entryBarTime) { // 봉 �
 	}
 	return { stop: next, reason: null };
 }
-function runXagSleeve(rows, commissionRate, compound, directions, sl, capital, startIndex = 0) {
-	let equity = capital, side = 0, qty = 0, entry = 0, entryFee = 0, entryTime = 0, stop = 0, target = null, x = null, ext = 0;
-	let positionFunding = 0, fundingTotal = 0, lastTime = null;
-	const equityCurve = [], trades = [];
-	const closeAll = (row, price, reason) => {
-		const fee = qty * price * commissionRate, gross = side * (price - entry) * qty;
-		equity += gross - fee;
-		trades.push({ entryTime, exitTime: row.time, side: side === 1 ? '롱' : '숏', entry, exit: price, qty, reason: `[${sl.name}] ${reason}`,
-			pnl: gross - fee - entryFee - positionFunding, funding: positionFunding });
-		side = 0; qty = 0; entry = 0; entryFee = 0; stop = 0; target = null; positionFunding = 0;
-	};
-	for (let i = startIndex; i < rows.length; i++) {
-		const row = rows[i], held = side, previousTime = lastTime;
-		lastTime = row.time;
-		if (side) {
-			const payment = fundingPayment(side, qty, row.open, previousTime, row.time);
-			equity -= payment; positionFunding += payment; fundingTotal += payment;
-			const fill = liquidationFill(row, side, entry, qty, equity, stop);
-			if (fill != null) { closeAll(row, fill, '강제 청산'); equity = Math.max(0, equity); }
-		}
-		equityCurve.push({ time: row.time, equity: equity + (side ? side * (row.close - entry) * qty : 0) });
-		if (held && !side) continue; // 강제 청산된 봉: 다시 진입하지 않음
-		if (side) {
-			const s = side;
-			if (s * ((s === 1 ? row.low : row.high) - stop) <= 0) { closeAll(row, s === 1 ? Math.min(row.open, stop) : Math.max(row.open, stop), ai2eStopReason(s, stop, x)); continue; }
-			if (target != null && s * ((s === 1 ? row.high : row.low) - target) >= 0) { closeAll(row, s === 1 ? Math.max(row.open, target) : Math.min(row.open, target), '목표 익절'); continue; }
-			ext = s === 1 ? Math.max(ext, row.high) : Math.min(ext, row.low);
-			const m = xagManage(s, stop, x, ext, row.close, row.time, entryTime);
-			stop = m.stop;
-			if (m.reason) closeAll(row, row.close, m.reason);
-			continue;
-		}
-		if (equity <= 0) continue;
-		const sig = xagSignal(rows, i, sl, directions);
-		if (!sig) continue;
-		const base = compound ? Math.max(0, equity) : capital;
-		const size = Math.min(base * sig.risk / 100 / sig.N * LEVERAGE, Math.max(0, equity) * LEVERAGE / row.close);
-		if (!(size > 0) || !isFinite(size)) continue;
-		side = sig.side; qty = size; entry = row.close; entryTime = row.time;
-		entryFee = qty * entry * commissionRate; equity -= entryFee;
-		stop = sig.stop; target = sig.target; ext = row.close;
-		x = { lockAt: sig.lockAt, lockStop: sig.lockStop, trail: sig.trail, N: sig.N, stale: sig.stale };
+// 슬리브 하나의 상태 (투자 금액 × 비중) — 봉마다 xagSleeveBar(청산) → xagSleeveEnter(진입) 순서로 runXag 가 부름
+function xagSleeve(sl, capital) {
+	return { sl, capital, equity: capital, side: 0, qty: 0, initialQty: 0, entry: 0, entryFee: 0, entryTime: 0, stop: 0, target: null, x: null, ext: 0,
+		part: null, partDone: false, realized: 0, positionFunding: 0, fundingTotal: 0, lastTime: null, equityCurve: [], trades: [],
+		trend: XAG_TREND_KINDS.includes(sl.kind) };
+}
+function xagClose(k, row, price, reason, commissionRate) {
+	const fee = k.qty * price * commissionRate, gross = k.side * (price - k.entry) * k.qty;
+	k.equity += gross - fee;
+	k.trades.push({ entryTime: k.entryTime, exitTime: row.time, side: k.side === 1 ? '롱' : '숏', entry: k.entry, exit: price, qty: k.initialQty,
+		reason: `[${k.sl.name}] ${reason}${k.partDone ? ' (1/3 익절 후)' : ''}`, pnl: k.realized + gross - fee - k.entryFee - k.positionFunding, funding: k.positionFunding });
+	k.side = 0; k.qty = 0; k.entry = 0; k.entryFee = 0; k.stop = 0; k.target = null; k.positionFunding = 0; k.realized = 0; k.partDone = false;
+}
+// 봉 i 의 (1) 단계: 펀딩 · 강제 청산 → 손절 → 분할 익절 → 목표 → 봉 마감 관리. 이 봉을 빈 채로 시작했으면 true (그 칸만 이 봉에 진입 판단)
+function xagSleeveBar(k, row, commissionRate) {
+	const held = k.side, previousTime = k.lastTime;
+	k.lastTime = row.time;
+	if (k.side) {
+		const payment = fundingPayment(k.side, k.qty, row.open, previousTime, row.time);
+		k.equity -= payment; k.positionFunding += payment; k.fundingTotal += payment;
+		const fill = liquidationFill(row, k.side, k.entry, k.qty, k.equity, k.stop);
+		if (fill != null) { xagClose(k, row, fill, '강제 청산', commissionRate); k.equity = Math.max(0, k.equity); }
 	}
-	if (side) closeAll(rows[rows.length - 1], rows[rows.length - 1].close, '기간 종료');
-	return { initial: capital, finalEquity: equity, equityCurve, trades, fundingTotal };
+	k.equityCurve.push({ time: row.time, equity: k.equity + (k.side ? k.side * (row.close - k.entry) * k.qty : 0) });
+	if (!held) return true;
+	if (!k.side) return false; // 강제 청산된 봉: 다시 진입하지 않음
+	const s = k.side;
+	if (s * ((s === 1 ? row.low : row.high) - k.stop) <= 0) { xagClose(k, row, s === 1 ? Math.min(row.open, k.stop) : Math.max(row.open, k.stop), ai2eStopReason(s, k.stop, k.x), commissionRate); return false; }
+	if (k.part != null && !k.partDone && s * ((s === 1 ? row.high : row.low) - k.part) >= 0 && k.qty * XAG_PART.frac * k.part < XAG_PART.minNotional) k.part = null;
+	else if (k.part != null && !k.partDone && s * ((s === 1 ? row.high : row.low) - k.part) >= 0) { // [XAG]_1.1 3N 1/3 분할 익절 (손절 그대로)
+		const price = s === 1 ? Math.max(row.open, k.part) : Math.min(row.open, k.part);
+		const part = k.qty * XAG_PART.frac, fee = part * price * commissionRate, gross = s * (price - k.entry) * part, share = k.entryFee * XAG_PART.frac;
+		k.equity += gross - fee; k.realized += gross - fee - share; k.entryFee -= share; k.qty -= part; k.partDone = true;
+	}
+	if (k.target != null && s * ((s === 1 ? row.high : row.low) - k.target) >= 0) { xagClose(k, row, s === 1 ? Math.max(row.open, k.target) : Math.min(row.open, k.target), '목표 익절', commissionRate); return false; }
+	k.ext = s === 1 ? Math.max(k.ext, row.high) : Math.min(k.ext, row.low);
+	const m = xagManage(s, k.stop, k.x, k.ext, row.close, row.time, k.entryTime);
+	k.stop = m.stop;
+	if (m.reason) xagClose(k, row, row.close, m.reason, commissionRate);
+	return false;
+}
+// 봉 i 의 (2) 단계: 진입 — 추세 칸은 같은 방향 다른 추세 칸 수만큼 위험% 를 줄이고 분할 익절 가격을 정함
+function xagSleeveEnter(k, all, rows, i, commissionRate, compound, directions) {
+	if (k.equity <= 0) return;
+	const row = rows[i], sig = xagSignal(rows, i, k.sl, directions);
+	if (!sig) return;
+	let risk = sig.risk, part = null;
+	if (k.trend) {
+		const n = all.filter(o => o !== k && o.trend && o.side === sig.side).length;
+		risk = sig.risk * xagOverlapFac(n);
+		part = row.close + sig.side * XAG_PART.at * sig.N;
+	}
+	const base = compound ? Math.max(0, k.equity) : k.capital;
+	const size = Math.min(base * risk / 100 / sig.N * LEVERAGE, Math.max(0, k.equity) * LEVERAGE / row.close);
+	if (!(size > 0) || !isFinite(size)) return;
+	k.side = sig.side; k.qty = size; k.initialQty = size; k.entry = row.close; k.entryTime = row.time;
+	k.entryFee = k.qty * k.entry * commissionRate; k.equity -= k.entryFee; k.realized = 0; k.partDone = false; k.part = part;
+	k.stop = sig.stop; k.target = sig.target; k.ext = row.close;
+	k.x = { lockAt: sig.lockAt, lockStop: sig.lockStop, trail: sig.trail, N: sig.N, stale: sig.stale };
 }
 function runXag(rows, commissionRate, compound, directions, startIndex = 0) {
-	const sleeves = XAG_SLEEVES.map(sl => ({ sl, result: runXagSleeve(rows, commissionRate, compound, directions, sl, INITIAL_EQUITY * sl.weight, startIndex) }));
+	const K = XAG_SLEEVES.map(sl => xagSleeve(sl, INITIAL_EQUITY * sl.weight));
+	for (let i = startIndex; i < rows.length; i++) {
+		const free = [];
+		for (const k of K) if (xagSleeveBar(k, rows[i], commissionRate)) free.push(k);
+		for (const k of free) xagSleeveEnter(k, K, rows, i, commissionRate, compound, directions);
+	}
+	const last = rows[rows.length - 1];
+	for (const k of K) if (k.side) xagClose(k, last, last.close, '기간 종료', commissionRate);
+	const sleeves = K.map(k => ({ sl: k.sl, result: { initial: k.capital, finalEquity: k.equity, equityCurve: k.equityCurve, trades: k.trades, fundingTotal: k.fundingTotal } }));
 	const first = sleeves[0].result.equityCurve;
-	const equityCurve = first.map((point, k) => ({ time: point.time, equity: sleeves.reduce((sum, { result }) => sum + result.equityCurve[k].equity, 0) }));
+	const equityCurve = first.map((point, j) => ({ time: point.time, equity: sleeves.reduce((sum, { result }) => sum + result.equityCurve[j].equity, 0) }));
 	const trades = sleeves.flatMap(({ result }) => result.trades).sort((a, b) => a.exitTime - b.exitTime || a.entryTime - b.entryTime);
 	return { initial: INITIAL_EQUITY, finalEquity: sleeves.reduce((sum, { result }) => sum + result.finalEquity, 0), equityCurve, trades,
 		fundingTotal: sleeves.reduce((sum, { result }) => sum + result.fundingTotal, 0),
@@ -4243,28 +4273,35 @@ const STRATEGY_GUIDES = {
 		tagline: 'XAGUSDT(은) 1시간봉 전용 · 은의 시간대별 성격(아시아 모멘텀 · 런던 돌파 · 뉴욕 마감 뒤 되돌림)을 쓰는 세션 슬리브 5개 + 느린 추세 슬리브 3개 · 롱·숏 · 서로 다른 날 수익을 내는 8개를 섞어 낙폭을 줄임',
 		tags: ['단일 종목', 'XAGUSDT', '1시간봉 전용', '롱·숏', '슬리브 8개 분산', '시간대(UTC) 전략', '되돌림 + 모멘텀 + 추세', '레버리지 5배 · 복리 OFF 권장', '7년 검증'],
 		stats: [
-			['7년 수익률 (5배·복리 OFF)', '+286%', 'positive'],
-			['MDD (5배·OFF)', '−8.0%', 'negative'],
-			['월간 샤프 (5배·OFF)', '2.04'],
-			['승률', '59.3%'],
+			['7년 수익률 (5배·복리 OFF)', '+236%', 'positive'],
+			['MDD (5배·OFF)', '−5.8% (투자 금액 대비 −12.1%)', 'negative'],
+			['월간 샤프 (5배·OFF)', '2.23'],
+			['승률', '60.3%'],
 			['거래 수', '월 24건 (7년 2,028건)'],
-			['연도별 (5배·OFF)', '7년 모두 +16% 이상'],
+			['연도별 (5배·OFF)', '7년 모두 +10% 이상'],
 		],
-		lead: '은(XAGUSDT) 1시간봉 7년(2019-12-18 ~ 2026-12-18, 수수료 0.05%, 펀딩비: 2026-01-07 바이낸스 상장 뒤는 실제 · 그 전은 4시간마다 +0.00813% 가정) 기준 5배·복리 OFF <b>+286%, MDD −8.0%, 월간 샤프 2.04, 승률 59.3%, 월 24건</b>입니다(2026-12-29 비중 개정 · 이전 비중은 +295%, MDD −9.0%). 연도별(투자 금액 대비) <b>+61 / +42 / +19 / +16 / +17 / +26 / +104%</b>로 모든 해가 플러스였고, 해마다 가장 큰 낙폭은 −2.1 ~ −8.0%였습니다. 비슷한 낙폭(−12%)에서 [BTC] 50일선 추세돌파보다 수익이 약 1.9배(8배·OFF +469% · MDD −12.1% vs +243% · −11.7%)이고, 바이낸스에서 실제로 거래된 2026년에는 +104%로 ETH(+44%)·BTC(+39%) 전략보다 높았습니다. 다만 2022~2024년처럼 은이 조용한 해에는 수익이 작고(+16~19%), 신고점을 9개월 동안 넘지 못한 구간이 있어 수익 곡선의 고르기는 ETH 전략보다 못합니다.',
+		lead: '은(XAGUSDT) 1시간봉 7년(2019-12-18 ~ 2026-12-18, 수수료 0.05%, 펀딩비: 2026-01-07 바이낸스 상장 뒤는 실제 · 그 전은 4시간마다 +0.00813% 가정) 기준 5배·복리 OFF <b>+236%, MDD −5.8%(투자 금액 대비 −12.1%), 월간 샤프 2.23, 승률 60.3%, 월 24건</b>입니다([XAG]_1.1 2027-01-01 개정 · 1.0은 +286%, MDD −8.0%(투자 금액 대비 −18.3%), 같은 계산 샤프 2.15). 연도별(투자 금액 대비) <b>+47 / +37 / +16 / +10 / +12 / +20 / +93%</b>로 모든 해가 플러스였고, 해마다 가장 큰 낙폭은 −2.2 ~ −5.8%였습니다. 비슷한 낙폭(−11~12%)에서 [BTC] 50일선 추세돌파보다 수익이 약 2배(10배·OFF +492% · MDD −11.0% vs +243% · −11.7%)이고, 바이낸스에서 실제로 거래된 2026년에는 +93%로 ETH(+44%)·BTC(+39%) 전략보다 높았습니다. 다만 2022~2024년처럼 은이 조용한 해에는 수익이 작고(+10~16%), 신고점을 9개월 동안 넘지 못한 구간이 있어 수익 곡선의 고르기는 ETH 전략보다 못합니다.',
 		sections: [
+			{ title: '[XAG]_1.1 개정 (2027-01-01): 추세 칸 겹침 줄이기 + 분할 익절', items: [
+				'<b>왜 바꿨나</b>: 7년 동안 큰 낙폭 구간은 대부분 <b>추세 칸 3개(켈트너168 · 72봉 · 48봉)가 같은 방향으로 함께 들어가 함께 손절된 때</b>였습니다(가장 큰 낙폭 5구간 모두). 또 추세 칸은 이익이 +2N 넘게 났다가 손실로 끝난 거래가 많았습니다(7년 174건). 매도 규칙(본전 보호 · 이익 추적 · 이익 반납 · 진행 없음 청산 · 5일선/10일선)을 202가지 시험했지만 크게 갈 거래도 일찍 잘려 모두 7년 샤프가 낮아졌고, 같은 방향 겹침을 줄이는 것과 일부만 먼저 익절하는 것이 안정성을 가장 높였습니다.',
+				'<b>겹침 줄이기</b>: 추세 칸이 진입할 때 다른 추세 칸이 <b>같은 방향 포지션을 이미 들고 있으면 위험(1N 크기)을 절반</b>으로 들어갑니다(첫 번째 × 1 · 두 번째부터 × 0.5). 봉 마감 때 모든 칸의 청산을 먼저 처리하고 칸 순서(켈트너168 → 72봉 → 48봉 …)대로 진입하며, 같은 봉에 앞 칸이 먼저 진입했으면 그것도 셉니다. 진입 · 청산 시점은 그대로이고 크기만 다릅니다.',
+				'<b>분할 익절</b>: 추세 칸은 진입가(신호 봉 종가) ± <b>3N</b>에 닿으면 그때 수량의 <b>1/3</b>을 먼저 팔고, 나머지 2/3는 손절 · 목표 · 잠금 · 추적을 그대로 따릅니다(손절은 옮기지 않음). 한 봉에서 손절과 분할 가격이 둘 다 닿으면 손절로 계산합니다. 1/3 금액이 바이낸스 최소 주문 금액(5 USDT) 미만이면 분할 없이 그대로 갑니다(시뮬레이터도 같게 계산). 1.1 전에 연 포지션은 분할 없이 이전 규칙대로 끝까지 관리합니다.',
+				'<b>결과 (7년 5배·복리 OFF, 1.0 → 1.1)</b>: 수익 +286% → <b>+236%</b> · MDD −8.0% → <b>−5.8%</b>(투자 금액 대비 −18.3% → <b>−12.1%</b>) · 월간 샤프 2.15 → <b>2.23</b> · 승률 59.3% → <b>60.3%</b> · 가장 나쁜 달 −10.1% → <b>−7.4%</b>. 같은 MDD로 맞추면 수익은 약 +356%로 1.0보다 높습니다. 가장 큰 낙폭 5구간이 모두 23~43% 줄었고(예: 2023-12 ~ 2024-03 −183 → −117, 투자 금액 1000 기준), 해마다 수익은 조금씩 줄었지만 모든 해가 플러스입니다. 복리 ON은 더 크게 좋아졌습니다(3배 ON MDD −18.4% → −7.6%).',
+				'<b>과최적화 점검</b>: 두 번째 · 세 번째 배수를 0.3 ~ 0.8로 바꾼 14가지가 모두 샤프 2.20 ~ 2.29였고, 앞 절반(2020~22)과 뒤 절반(2023~26) 모두 샤프와 MDD가 좋아졌습니다(뒤 절반 MDD −18.3% → −12.1%). 금(XAU)에 같은 규칙을 넣으면 겹침 줄이기는 조금 나아지고 분할 익절은 조금 나빠져, 분할 익절은 은에서만 확인된 효과입니다. 아래 슬리브별 · 최근 구간 · 다른 전략 비교 수치 가운데 따로 1.1로 표시하지 않은 것은 1.0(2026-12-29 비중) 기준입니다.',
+			] },
 			{ title: '왜 이렇게 설계했나 (은의 성격)', items: [
 				'<b>추세만으로는 한계</b>: 은 1시간봉에서 돌파·켈트너 같은 추세 방식은 아무리 다듬어도 월간 샤프 1.0~1.2에서 멈췄습니다(ETH는 1.8). 은은 추세가 이어지기보다 <b>되돌아가는 성질</b>이 강하고, 금 신호 · 요일 · 달 효과 · 거래 시간 필터 · 롱숏 비대칭 필터는 효과가 없었습니다.',
 				'<b>은은 시간대마다 성격이 다르다</b>: 은은 24시간 거래되지만 실제 거래는 런던·뉴욕 시간에 몰리고 아시아 시간은 얇습니다. 7년 데이터에서 다음 세 가지가 반복됐습니다. ① <b>뉴욕장 후반~마감(UTC 17~23시)에 크게 움직인 만큼 자정(UTC 00시) 무렵 되돌아감</b>(상관 −0.37, 7년 중 6년 · 2026년 바이낸스 −0.42). 시각 · 구간 · 크기 10,640가지를 모두 훑어도 살아남은 것은 이 23시 되돌림뿐이라 우연히 고른 시각이 아닙니다. ② <b>런던 개장 뒤(06~12시) 전 평일 고가·저가를 처음 넘으면 그 방향으로 이어짐</b>. ③ <b>아시아 시간(00~06시)에 크게 움직이면 유럽 시간에 이어짐</b>.',
 				'<b>변동성이 클 때만</b>: 시간대 효과는 은이 크게 움직이는 해(2020 · 2026)에 강하고 조용한 해에는 약했습니다. 그래서 되돌림 2개와 아시아 모멘텀은 N(평일 20봉 평균 변동폭)이 가격의 0.35~0.45% 이상일 때만 들어갑니다.',
 				'<b>섞으면 낙폭이 준다</b>: 세션 슬리브는 하루 몇 시간만 들고 있고 추세 슬리브는 며칠씩 들고 있어 서로 다른 날 수익을 냅니다. 8개를 변동성이 비슷해지도록 나누면(추세 각 6% · 런던 4% · 아시아 12% · 되돌림 35 / 16 / 15%) 하나씩은 월간 샤프 1.0~1.3(낙폭 −13 ~ −38%)이지만 합치면 2.0(낙폭 −8%)이 됩니다.',
 				'<b>비중 개정 (2026-12-29)</b>: 처음 비중(추세 각 5% · 런던 7% · 아시아 15% · 되돌림 22 / 13 / 28%)을 다시 점검했습니다. 뉴욕장 되돌림은 그 칸만 보면 진입 조건 700가지(시각 · 구간 · 크기 · 추세선) 중 상위 0.1%인 뾰족한 봉우리였고(바로 옆 값 평균 샤프 0.61 vs 1.09, 같은 규칙이 금에서는 45가지 모두 손실), 앞 기간에서 고른 값이 뒤 기간에서 크게 나빠져 과거에 맞춰진 신호일 위험이 컸습니다. 그래서 비중을 <b>변동성 균형(1/변동성) + 뉴욕장 되돌림 상한 15%</b>로 다시 정했습니다. 해마다 그 전 데이터만으로 비중을 정해 그해에 쓴 검증(2021~2026, 처음 보는 6년)에서 이전 비중 +230% · MDD −23.1%(투자 금액 대비) → +221% · −17.3%, 같은 MDD로 맞추면 수익 +230% → +295%였습니다. 7년 5배·OFF는 +295% → +286%, MDD 투자 금액 대비 −24.3% → −18.3%(고점 대비 −9.0% → −8.0%), 신고점 회복 최장 597일 → 263일, 바이낸스 구간 +92% → +99%. 진입 · 청산 규칙은 그대로이고 비중만 바꿨습니다.',
-				'<b>복리 OFF를 권장하는 이유</b>: 복리 ON이면 오래 들고 가는 추세 슬리브 자산이 커지며 비중이 흐트러져 낙폭이 커집니다(3배 ON +290% · MDD −18.4% vs 5배 OFF +286% · −8.0%). 세션 슬리브는 슬리브 자산 × 레버리지 한도로 진입하므로 복리 OFF여도 수익이 조금씩 반영됩니다.',
+				'<b>복리 OFF를 권장하는 이유</b>: 복리 ON이면 오래 들고 가는 추세 슬리브 자산이 커지며 비중이 흐트러져 낙폭이 커집니다(1.1: 3배 ON +197% · MDD −7.6%, 5배 ON +465% · −19.0% vs 5배 OFF +236% · −5.8%). 세션 슬리브는 슬리브 자산 × 레버리지 한도로 진입하므로 복리 OFF여도 수익이 조금씩 반영됩니다.',
 			] },
 			{ title: '전략 규칙 (시각은 모두 UTC = 한국시간 − 9시간)', items: [
 				'<b>슬리브</b>: 투자 금액을 비중대로 나눈 독립 슬리브 8개. 슬리브마다 동시에 한 포지션만 가지며, 모두 같은 XAGUSDT를 나눠 씁니다(실거래는 합친 순수량으로 주문). <b>토·일(UTC) 봉에서는 새로 진입하지 않습니다</b>.',
 				'<b>N</b> = 신호 봉까지 평일(UTC 월~금) 1시간봉 20개의 True Range 평균(주말 봉은 건너뜀, 진입 때 고정). 진입은 신호 봉 종가, 손절·목표는 그 종가 기준입니다.',
 				'<b>추세 켈트너168 (6%)</b>: 종가가 168봉 EMA ± 3N 밴드를 새로 돌파(EMA는 1000봉 전 종가에서 시작). 손절 ∓ 5N · 목표 ± 20N · 극값이 ± 5N에 닿으면 손절을 ± 1N으로 잠그고 극값 ∓ 8N으로 따라감.',
-				'<b>추세 72봉 돌파 (6%)</b>: 종가 > 직전 72봉 최고가(숏: < 최저가) + 20일(480봉) 이동평균 방향. <b>추세 48봉 돌파 (6%)</b>: 직전 48봉 돌파(방향 필터 없음). 둘 다 손절 ∓ 5N · 목표 ± 30N · ± 4N에서 ± 2N 잠금 뒤 8N 추적. 추세 3개는 1N = 슬리브 금액의 <b>0.35%</b>.',
+				'<b>추세 72봉 돌파 (6%)</b>: 종가 > 직전 72봉 최고가(숏: < 최저가) + 20일(480봉) 이동평균 방향. <b>추세 48봉 돌파 (6%)</b>: 직전 48봉 돌파(방향 필터 없음). 둘 다 손절 ∓ 5N · 목표 ± 30N · ± 4N에서 ± 2N 잠금 뒤 8N 추적. 추세 3개는 1N = 슬리브 금액의 <b>0.35%</b>. <b>1.1</b>: 다른 추세 칸이 같은 방향으로 이미 들고 있으면 1N = 0.175%(절반)로 진입하고, 진입가 ± 3N에서 1/3을 먼저 익절합니다(나머지는 위 규칙 그대로).',
 				'<b>런던 전일고저 돌파 (4%)</b>: 06~11시 봉 마감에 종가가 전 평일 고가를 처음 넘으면 롱(저가를 처음 깨면 숏), 10일(240봉) 이동평균 방향만. 손절 ∓ 4N · 목표 없음 · 24시간 뒤 종가 청산.',
 				'<b>아시아 모멘텀 (12%)</b>: 07시 봉 마감에 00시 시가 → 06시 봉 종가 움직임이 + 2N 넘으면 롱(− 2N 아래면 숏), 20일선 방향만, N ≥ 가격의 0.35%. 손절 ∓ 2N · 목표 ± 2N · 12시간 뒤 종가 청산.',
 				'<b>개장 되돌림 1시간 (35%)</b>: 23시 봉 마감에 최근 7시간 움직임이 − 1.5N보다 크게 내렸으면 롱(+ 1.5N보다 올랐으면 숏), N ≥ 0.45%, 금요일 밤 제외. 손절 ∓ 2N · 다음 봉(00시) 종가에 청산. <b>개장 되돌림 12시간 (16%)</b>: 23시 봉, 최근 4시간 ± 1N, N ≥ 0.4%. 손절 ∓ 2N · 목표 ± 2N · 12시간 뒤 청산.',
@@ -4276,14 +4313,14 @@ const STRATEGY_GUIDES = {
 				'<b>계산</b>: 수량 = min(슬리브 금액 × 위험 비율 ÷ N × 레버리지, 슬리브 자산 × 레버리지 ÷ 가격). 위험 비율은 추세 슬리브 0.35% · 세션 슬리브 1%. 슬리브 금액 = 투자 금액 × 비중(복리 ON: 슬리브 자산), 슬리브 자산 = 슬리브 금액 + 그 슬리브의 실현 손익. 거래소 수량 단위로 내립니다.',
 				'<b>대부분 한도로 진입</b>: 세션 슬리브는 N이 가격의 1%보다 작으면, 추세 슬리브는 0.35%보다 작으면 위 계산이 한도를 넘어 <b>슬리브 자산 × 레버리지</b>로 들어갑니다. 그래서 보유 중인 슬리브의 증거금은 대개 그 슬리브 금액과 비슷합니다(예: 투자 금액 214 USDT · 20배면 추세 슬리브 하나 = 214 × 6% ≈ 12.8 USDT 증거금 · 포지션 약 257 USDT).',
 				'<b>비어 있는 금액</b>: 세션 슬리브(82%)는 정해진 시각에만 진입해 1 ~ 24시간 뒤 청산하므로, 세션 거래가 없는 때에는 추세 슬리브(각 6%)만 들고 있어 증거금이 투자 금액의 18% 이하입니다.',
-				'<b>레버리지</b>: 레버리지는 수량과 한도 모두에 곱해져 포지션 · 손익 · 낙폭이 그 배수만큼 커집니다. 연구 권장은 5배이고 10배(+590% · MDD −14.5%, 투자 금액 대비 −37%)까지 권합니다. 20배는 7년 +1,182%지만 MDD가 투자 금액 대비 −74%(고점 대비 −25.7%)이고 어느 날 시작했든 1년 안 최저가 최악 −70%(이전 비중 −89%)라 권하지 않습니다. 20배를 넘기면 가격이 약 100 ÷ 레버리지 %만 반대로 움직여도 슬리브 손절(2~5N)보다 먼저 강제 청산에 닿아, 50배 · 복리 OFF는 7년 동안 강제 청산 474건 · 투자 금액 대비 MDD −93%(1년 안 최저 최악 −92%)였습니다.',
+				'<b>레버리지</b>: 레버리지는 수량과 한도 모두에 곱해져 포지션 · 손익 · 낙폭이 그 배수만큼 커집니다. 연구 권장은 5배이고 10배(1.1: +492% · MDD −11.0%, 투자 금액 대비 −25%)까지 권합니다. 20배는 1.1 7년 +988%지만 MDD가 투자 금액 대비 −50%(고점 대비 −20.3%)이고, 1.0 기준 어느 날 시작했든 1년 안 최저가 최악 −70%였어서 권하지 않습니다. 20배를 넘기면 가격이 약 100 ÷ 레버리지 %만 반대로 움직여도 슬리브 손절(2~5N)보다 먼저 강제 청산에 닿아, 50배 · 복리 OFF는 7년 동안 강제 청산 474건 · 투자 금액 대비 MDD −93%(1년 안 최저 최악 −92%)였습니다.',
 			] },
 			{ title: '7년 결과 (수수료 0.05%)', paras: [
 				'<table style="border-collapse:collapse;margin:6px 0 10px;font-size:13px"><tr><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">레버리지</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">복리 OFF</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">복리 ON</th></tr>'
-				+ [['1배', '+51% (MDD −2.5%)', '+61% (MDD −3.9%)'], ['2배', '+107% (MDD −4.3%)', '+157% (MDD −10.5%)'], ['3배', '+166% (MDD −5.8%)', '+290% (MDD −18.4%)'], ['4배', '+225% (MDD −6.9%)', ''], ['<b>5배 (권장)</b>', '<b>+286% (MDD −8.0%)</b>', '+633% (MDD −32.7%)'], ['7배', '+408% (MDD −10.7%)', ''], ['10배', '+590% (MDD −14.5%)', ''], ['20배', '+1,182% (MDD −25.7% · 투자 금액 대비 −74%)', '']]
+				+ [['1배', '+41% (MDD −1.6%)', '+46% (MDD −1.7%)'], ['2배', '+88% (MDD −2.9%)', '+109% (MDD −4.0%)'], ['3배', '+136% (MDD −3.9%)', '+197% (MDD −7.6%)'], ['4배', '+186% (MDD −4.8%)', ''], ['<b>5배 (권장)</b>', '<b>+236% (MDD −5.8%)</b>', '+465% (MDD −19.0%)'], ['7배', '+340% (MDD −7.9%)', ''], ['10배', '+492% (MDD −11.0%)', ''], ['20배', '+988% (MDD −20.3% · 투자 금액 대비 −50%)', '']]
 					.map(([a, b, c]) => `<tr><td style="border:1px solid #d0d7de;padding:3px 8px">${a}</td><td style="border:1px solid #d0d7de;padding:3px 8px">${b}</td><td style="border:1px solid #d0d7de;padding:3px 8px">${c}</td></tr>`).join('') + '</table>',
 				'<table style="border-collapse:collapse;margin:6px 0 10px;font-size:13px"><tr><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">연도 (5배·복리 OFF)</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">수익 (투자 금액 대비)</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">그해 MDD</th><th style="border:1px solid #d0d7de;padding:3px 8px;background:#f3f5f7">거래</th></tr>'
-				+ [['2020', '+61%', '−8.0%', '290'], ['2021', '+42%', '−3.0%', '248'], ['2022', '+19%', '−4.6%', '305'], ['2023', '+16%', '−6.1%', '278'], ['2024', '+17%', '−5.0%', '292'], ['2025', '+26%', '−4.4%', '282'], ['2026 (12-18까지)', '+104%', '−2.1%', '328']]
+				+ [['2020', '+47%', '−5.8%', '290'], ['2021', '+37%', '−2.5%', '248'], ['2022', '+16%', '−4.3%', '305'], ['2023', '+10%', '−4.5%', '278'], ['2024', '+12%', '−3.8%', '292'], ['2025', '+20%', '−3.2%', '282'], ['2026 (12-18까지)', '+93%', '−2.2%', '328']]
 					.map(([y, r, m, n]) => `<tr><td style="border:1px solid #d0d7de;padding:3px 8px">${y}</td><td style="border:1px solid #d0d7de;padding:3px 8px">${r}</td><td style="border:1px solid #d0d7de;padding:3px 8px">${m}</td><td style="border:1px solid #d0d7de;padding:3px 8px">${n}</td></tr>`).join('') + '</table>',
 				'슬리브별(각 슬리브 금액 대비, 5배·OFF): 켈트너168 +523%(317건) · 72봉 돌파 +551%(376건) · 48봉 돌파 +443%(440건) · 런던 돌파 +848%(265건) · 아시아 모멘텀 +315%(186건) · 되돌림 1시간 +159%(191건) · 되돌림 12시간 +287%(113건) · 뉴욕장 되돌림 +143%(140건). 플러스인 달 74%, 가장 나쁜 달 −4.6%, 수익 곡선 R² 0.89.',
 				'최근 구간만 새로 시작했다면(5배·OFF): 1년 +101%(MDD −6.6%), 2년 +117%(−9.9%), 3년 +128%(−10.8%), 5년 +157%(−13.1%). 바이낸스 XAGUSDT 상장(2026-01-07) 뒤만 +99%(MDD −4.7%). 가장 길게 신고점을 못 넘은 기간은 2022-07 ~ 2023-04(약 9개월, 그 사이 최저 −7.3%)입니다. 투자 금액 대비로는 어느 날 시작했든 1년 안 최저가 최악 −17.5%였습니다(이전 비중 −21.8%, 2023-10 시작).',
